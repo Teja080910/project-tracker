@@ -8,6 +8,7 @@ import {
   ArchiveRestore,
   Flag,
   Layers3,
+  ListTodo,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -35,6 +36,7 @@ import { UserAvatar } from '@/components/shared/user-avatar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { MultiSelect } from '@/components/shared/multi-select';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
+import { PriorityBadge, StatusBadge, TypeBadge } from '@/components/shared/badges';
 import {
   Select,
   SelectContent,
@@ -55,6 +57,7 @@ import { useAuth } from '@/lib/auth-context';
 import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
 import {
   getRoleLabel,
+  getTaskStatusLabelForWorkstream,
   getWorkstreamKindLabel,
   getWorkstreamRoles,
   getWorkstreamStatuses,
@@ -224,6 +227,10 @@ export default function WorkstreamDetailPage() {
     if (milestoneStatusFilters.length > 0 && !milestoneStatusFilters.includes(milestone.status)) return false;
     return true;
   });
+  const activeMilestoneIds = new Set(milestones.map((milestone) => milestone.id));
+  const tasksOutsideMilestones = tasks.filter(
+    (task) => !task.milestone_id || !activeMilestoneIds.has(task.milestone_id)
+  );
   const statusColor = (key: string) =>
     STATUS_COLORS[getWorkstreamStatusMeta(key).color] ?? STATUS_COLORS.gray;
   const openWorkstreamEdit = () => {
@@ -573,6 +580,41 @@ export default function WorkstreamDetailPage() {
           )}
         </CardContent>
       </Card>
+
+      {tasksOutsideMilestones.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <ListTodo className="h-4 w-4" />
+              Tasks without a milestone ({tasksOutsideMilestones.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1">
+            <p className="pb-1 text-xs text-muted-foreground">
+              Assigned to this workstream but not to an active milestone. Open a task to assign one.
+            </p>
+            {tasksOutsideMilestones.map((task) => (
+              <Link
+                key={task.id}
+                href={`/app/tasks/${task.number}`}
+                className="flex flex-wrap items-center gap-2 rounded-lg border border-transparent px-3 py-2.5 transition-all duration-200 hover:border-border hover:bg-secondary/50 hover:shadow-soft sm:gap-3 sm:py-2"
+              >
+                <TypeBadge type={task.type} />
+                <span className="shrink-0 text-xs text-muted-foreground">#{task.number}</span>
+                <span className="order-first basis-full truncate text-sm sm:order-none sm:flex-1 sm:basis-auto">
+                  {task.title}
+                </span>
+                <PriorityBadge priority={task.priority} />
+                {task.assignee && <UserAvatar profile={task.assignee} className="hidden h-6 w-6 sm:block" />}
+                <StatusBadge
+                  status={task.status}
+                  label={getTaskStatusLabelForWorkstream(task.status, workstream.kind_key)}
+                />
+              </Link>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between pb-2">
