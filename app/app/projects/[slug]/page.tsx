@@ -901,9 +901,6 @@ export default function ProjectDetailPage() {
                           {stream.due_date ? ` · Due ${formatDate(stream.due_date)}` : ''}
                         </p>
                       </div>
-                      <Badge variant="outline" className="shrink-0 text-[10px]">
-                        {stream.status.replace(/_/g, ' ')}
-                      </Badge>
                     </CardContent>
                   </Card>
                 </Link>
