@@ -364,6 +364,7 @@ export interface Notification {
   link: string | null;
   priority: TaskPriority | null;
   read: boolean;
+  reviewed: boolean;
   created_at: string;
   actor?: Profile | null;
   project?: Project | null;

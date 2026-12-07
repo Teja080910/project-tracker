@@ -18,7 +18,8 @@ interface ConfirmDeleteDialogProps {
   onOpenChange: (open: boolean) => void;
   title: string;
   description: string;
-  confirmText: string;
+  confirmText?: string;
+  requireText?: boolean;
   onConfirm: () => Promise<void> | void;
   loading?: boolean;
 }
@@ -28,7 +29,8 @@ export function ConfirmDeleteDialog({
   onOpenChange,
   title,
   description,
-  confirmText,
+  confirmText = '',
+  requireText = true,
   onConfirm,
   loading = false,
 }: ConfirmDeleteDialogProps) {
@@ -44,7 +46,7 @@ export function ConfirmDeleteDialog({
     setTyped('');
   };
 
-  const matches = typed.trim() === confirmText;
+  const matches = !requireText || typed.trim() === confirmText;
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
@@ -56,20 +58,22 @@ export function ConfirmDeleteDialog({
           </DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-3 py-2">
-          <p className="text-sm text-muted-foreground">
-            Type <span className="font-semibold text-foreground">{confirmText}</span> to confirm:
-          </p>
-          <Input
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            placeholder={confirmText}
-            autoFocus
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && matches && !loading) handleConfirm();
-            }}
-          />
-        </div>
+        {requireText && (
+          <div className="space-y-3 py-2">
+            <p className="text-sm text-muted-foreground">
+              Type <span className="font-semibold text-foreground">{confirmText}</span> to confirm:
+            </p>
+            <Input
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              placeholder={confirmText}
+              autoFocus
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && matches && !loading) handleConfirm();
+              }}
+            />
+          </div>
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={() => handleClose(false)} disabled={loading}>
             Cancel

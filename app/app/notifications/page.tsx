@@ -3,9 +3,10 @@
 import { Suspense, useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Bell, CheckCheck, Trash2, FolderKanban, Sparkles, MessageSquare, UserPlus, Tag, AlertCircle, Search } from 'lucide-react';
+import { Bell, CheckCheck, CheckCircle2, Trash2, FolderKanban, Sparkles, MessageSquare, UserPlus, Tag, AlertCircle, Search } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/shared/empty-state';
@@ -155,6 +156,13 @@ function NotificationsContent() {
     fetchNotifications();
   };
 
+  const markReviewed = async (id: string) => {
+    if (!user) return;
+    await platform.from('notifications').update({ read: true, reviewed: true }).eq('id', id).eq('user_id', user.id);
+    fetchNotifications();
+    toast.success('Marked as reviewed');
+  };
+
   const deleteNotification = async (id: string) => {
     if (!user) return;
     await platform.from('notifications').delete().eq('id', id).eq('user_id', user.id);
@@ -192,7 +200,8 @@ function NotificationsContent() {
     if (priorityFilter !== 'all' && n.priority !== priorityFilter) return false;
     if (typeFilter !== 'all' && n.type !== typeFilter) return false;
     if (readFilter === 'unread' && n.read) return false;
-    if (readFilter === 'read' && !n.read) return false;
+    if (readFilter === 'read' && (!n.read || n.reviewed)) return false;
+    if (readFilter === 'reviewed' && !n.reviewed) return false;
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       const haystack = [
@@ -259,6 +268,7 @@ function NotificationsContent() {
             <SelectItem value="all">All messages</SelectItem>
             <SelectItem value="unread">Unread only</SelectItem>
             <SelectItem value="read">Read only</SelectItem>
+            <SelectItem value="reviewed">Reviewed</SelectItem>
           </SelectContent>
         </Select>
         <Select
@@ -351,6 +361,9 @@ function NotificationsContent() {
                     {n.priority && (
                       <PriorityBadge priority={n.priority} className="text-[10px] px-1.5 py-0" />
                     )}
+                    {n.reviewed && (
+                      <Badge variant="secondary" className="text-[10px]">Reviewed</Badge>
+                    )}
                   </div>
                   {n.body && <p className="text-xs text-muted-foreground mt-0.5">{n.body}</p>}
                   <div className="flex items-center gap-2 mt-1.5 text-[11px] text-muted-foreground">
@@ -388,6 +401,17 @@ function NotificationsContent() {
                       <CheckCheck className="h-3.5 w-3.5" />
                     </Button>
                   )}
+                  {!n.reviewed && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8"
+                      title="Mark reviewed"
+                      onClick={() => markReviewed(n.id)}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="icon"
@@ -415,7 +439,7 @@ function NotificationsContent() {
         onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
         title="Delete Notification"
         description={`Delete "${deleteTarget?.title}"? This cannot be undone.`}
-        confirmText={deleteTarget?.title ?? ''}
+        requireText={false}
         onConfirm={confirmDelete}
         loading={deleteLoading}
       />
