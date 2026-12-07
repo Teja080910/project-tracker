@@ -431,19 +431,21 @@ function NotificationsContent() {
                   )}
                   {!n.reviewed && (
                     <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      title="Mark reviewed"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 text-xs"
                       onClick={() => markReviewed(n.id)}
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                      Reviewed
                     </Button>
                   )}
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                    className="h-8 w-8 text-muted-foreground hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40"
+                    disabled={!n.reviewed}
+                    title={n.reviewed ? 'Delete notification' : 'Mark as Reviewed before deleting'}
                     onClick={() => setDeleteTarget(n)}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
