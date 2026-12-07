@@ -145,6 +145,10 @@ export default function TaskDetailPage() {
   const [collapsedThreads, setCollapsedThreads] = useState<Set<string>>(new Set());
   const [deleteTaskOpen, setDeleteTaskOpen] = useState(false);
   const [deleteTaskLoading, setDeleteTaskLoading] = useState(false);
+  const [workstreamMoveTarget, setWorkstreamMoveTarget] = useState<{ id: string; name: string } | null>(null);
+  const [workstreamMoveMilestones, setWorkstreamMoveMilestones] = useState<Milestone[]>([]);
+  const [workstreamMoveMilestoneId, setWorkstreamMoveMilestoneId] = useState('');
+  const [workstreamMoveSaving, setWorkstreamMoveSaving] = useState(false);
   const [myRole, setMyRole] = useState<string | null>(null);
   const [teamRole, setTeamRole] = useState<string | null>(null);
   const [activityPage, setActivityPage] = useState(1);
@@ -920,6 +924,10 @@ export default function TaskDetailPage() {
 
   const updateTask = async (updates: Partial<Task>) => {
     if (!task || !user) return;
+    if (updates.milestone_id === null && task.workstream_id) {
+      toast.error('Tasks in a workstream must be assigned to a milestone.');
+      return;
+    }
     if (
       updates.status &&
       updates.status !== task.status &&
@@ -1322,30 +1330,32 @@ export default function TaskDetailPage() {
     setDeleteTaskOpen(false);
   };
 
-  const changeWorkstream = async (value: string) => {
-    if (!task || !user) return;
-    const nextWorkstreamId = value === 'none' ? null : value;
-    if (nextWorkstreamId === task.workstream_id) return;
+  const applyWorkstreamMove = async (
+    nextWorkstreamId: string | null,
+    nextMilestoneId: string | null,
+    milestoneName?: string
+  ): Promise<boolean> => {
+    if (!task || !user) return false;
     const fromName = workstreams.find((stream) => stream.id === task.workstream_id)?.name ?? 'No workstream';
     const toName = workstreams.find((stream) => stream.id === nextWorkstreamId)?.name ?? 'No workstream';
     const { error } = await platform
       .from('tasks')
       .update({
         workstream_id: nextWorkstreamId,
-        milestone_id: null,
+        milestone_id: nextMilestoneId,
         status: 'open',
       })
       .eq('id', taskId);
     if (error) {
       toast.error(error.message);
-      return;
+      return false;
     }
     try {
       await platform.from('activity_logs').insert({
         project_id: task.project_id,
         task_id: taskId,
         user_id: user.id,
-        action: `moved task from ${fromName} to ${toName} and reset status to Open`,
+        action: `moved task from ${fromName} to ${toName}${milestoneName ? ` (milestone: ${milestoneName})` : ''} and reset status to Open`,
         entity_type: 'task',
         entity_id: taskId,
       });
@@ -1353,7 +1363,55 @@ export default function TaskDetailPage() {
       // non-fatal
     }
     await fetchTask();
-    toast.success(`Moved to ${toName}; status reset to Open`);
+    toast.success(`Moved to ${toName}${milestoneName ? ` · ${milestoneName}` : ''}; status reset to Open`);
+    return true;
+  };
+
+  const changeWorkstream = async (value: string) => {
+    if (!task || !user) return;
+    const nextWorkstreamId = value === 'none' ? null : value;
+    if (nextWorkstreamId === task.workstream_id) return;
+
+    if (!nextWorkstreamId) {
+      await applyWorkstreamMove(null, null);
+      return;
+    }
+
+    const target = workstreams.find((stream) => stream.id === nextWorkstreamId);
+    const { data, error } = await platform
+      .from('milestones')
+      .select('*')
+      .eq('workstream_id', nextWorkstreamId)
+      .is('archived_at', null)
+      .order('position', { ascending: true });
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    const activeMilestones = (data as Milestone[]) ?? [];
+    if (activeMilestones.length === 0) {
+      toast.error(`Add a milestone to ${target?.name ?? 'that workstream'} before moving this task.`);
+      return;
+    }
+    setWorkstreamMoveTarget({ id: nextWorkstreamId, name: target?.name ?? 'workstream' });
+    setWorkstreamMoveMilestones(activeMilestones);
+    setWorkstreamMoveMilestoneId(activeMilestones.length === 1 ? activeMilestones[0].id : '');
+  };
+
+  const confirmWorkstreamMove = async () => {
+    if (!workstreamMoveTarget) return;
+    const milestone = workstreamMoveMilestones.find((item) => item.id === workstreamMoveMilestoneId);
+    if (!milestone) {
+      toast.error('Select a milestone');
+      return;
+    }
+    setWorkstreamMoveSaving(true);
+    const moved = await applyWorkstreamMove(workstreamMoveTarget.id, milestone.id, milestone.name);
+    setWorkstreamMoveSaving(false);
+    if (!moved) return;
+    setWorkstreamMoveTarget(null);
+    setWorkstreamMoveMilestones([]);
+    setWorkstreamMoveMilestoneId('');
   };
 
   const isProjectAdmin = myRole === 'project_admin' || teamRole === 'team_admin' || teamRole === 'owner';
@@ -2757,20 +2815,26 @@ export default function TaskDetailPage() {
               <div className="space-y-1.5">
                 <label className="text-xs text-muted-foreground">Milestone</label>
                 <Select
-                  value={task.milestone_id ?? 'none'}
-                  onValueChange={(v) => updateTask({ milestone_id: v === 'none' ? null : v })}
+                  value={task.milestone_id ?? undefined}
+                  onValueChange={(v) => updateTask({ milestone_id: v })}
                   disabled={!canEdit || milestones.length === 0}
                 >
                   <SelectTrigger className="h-9">
-                    <SelectValue />
+                    <SelectValue placeholder="Select a milestone" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">No milestone</SelectItem>
-                    {milestones.map((milestone) => (
-                      <SelectItem key={milestone.id} value={milestone.id}>{milestone.name}</SelectItem>
-                    ))}
+                    {milestones
+                      .filter((milestone) => !milestone.archived_at || milestone.id === task.milestone_id)
+                      .map((milestone) => (
+                        <SelectItem key={milestone.id} value={milestone.id}>{milestone.name}</SelectItem>
+                      ))}
                   </SelectContent>
                 </Select>
+                {task.workstream_id && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Workstream tasks must belong to a milestone.
+                  </p>
+                )}
               </div>
 
               {/* Due date */}
@@ -3002,6 +3066,52 @@ export default function TaskDetailPage() {
             <Button onClick={createSubtask} disabled={subtaskCreating || !subtaskTitle.trim()}>
               {subtaskCreating && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Create subtask
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Workstream move: a milestone is required */}
+      <Dialog
+        open={!!workstreamMoveTarget}
+        onOpenChange={(open) => {
+          if (!open) {
+            setWorkstreamMoveTarget(null);
+            setWorkstreamMoveMilestones([]);
+            setWorkstreamMoveMilestoneId('');
+          }
+        }}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Move to {workstreamMoveTarget?.name}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <label className="text-xs text-muted-foreground">Milestone</label>
+            <Select value={workstreamMoveMilestoneId || undefined} onValueChange={setWorkstreamMoveMilestoneId}>
+              <SelectTrigger>
+                <SelectValue placeholder="Select a milestone" />
+              </SelectTrigger>
+              <SelectContent>
+                {workstreamMoveMilestones.map((milestone) => (
+                  <SelectItem key={milestone.id} value={milestone.id}>{milestone.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-[11px] text-muted-foreground">
+              Tasks in a workstream must belong to a milestone. Moving also resets status to Open.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setWorkstreamMoveTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={confirmWorkstreamMove}
+              disabled={!workstreamMoveMilestoneId || workstreamMoveSaving}
+            >
+              {workstreamMoveSaving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Move task
             </Button>
           </DialogFooter>
         </DialogContent>
