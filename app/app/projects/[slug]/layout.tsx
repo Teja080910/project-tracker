@@ -1,0 +1,63 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { useParams } from 'next/navigation';
+import { FolderKanban } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ProjectTabs } from '@/components/shared/project-tabs';
+import { platform } from '@/lib/platform/client';
+import { useAuth } from '@/lib/auth-context';
+import type { Project } from '@/lib/types';
+
+export default function ProjectLayout({ children }: { children: React.ReactNode }) {
+  const params = useParams();
+  const projectSlug = params.slug as string;
+  const { user } = useAuth();
+
+  const [project, setProject] = useState<Project | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const loadProject = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    const { data } = await platform.from('projects').select('*').eq('slug', projectSlug).maybeSingle();
+    setProject((data as Project | null) ?? null);
+    setLoading(false);
+  }, [user, projectSlug]);
+
+  useEffect(() => {
+    void loadProject();
+  }, [loadProject]);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center gap-3 animate-fade-in-up">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <FolderKanban className="h-4.5 w-4.5" />
+        </div>
+        <div className="min-w-0">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Project</p>
+          {loading ? (
+            <Skeleton className="mt-1 h-5 w-48" />
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="truncate text-lg font-semibold tracking-tight">
+                {project?.name ?? 'Project not found'}
+              </h1>
+              {project && (
+                <Badge variant="outline" className="text-[10px]">
+                  {project.status.replace(/_/g, ' ')}
+                </Badge>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <ProjectTabs slug={projectSlug} />
+
+      {children}
+    </div>
+  );
+}

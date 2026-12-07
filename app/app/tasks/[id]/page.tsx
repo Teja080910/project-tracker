@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState, useCallback, useRef } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   Trash2,
@@ -23,7 +23,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Progress } from '@/components/ui/progress';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Select,
   SelectContent,
@@ -62,7 +64,6 @@ import {
   ChevronDown,
   ChevronUp,
   Reply,
-  ListChecks,
   Plus,
 } from 'lucide-react';
 import { BackButton } from '@/components/shared/back-button';
@@ -71,6 +72,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip
 import { StatusBadge, TypeBadge, PriorityBadge } from '@/components/shared/badges';
 import { EmptyState } from '@/components/shared/empty-state';
 import { PaginationControls } from '@/components/shared/pagination';
+import { MultiSelect } from '@/components/shared/multi-select';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { DatePicker } from '@/components/shared/date-picker';
 import { platform } from '@/lib/platform/client';
@@ -78,18 +80,31 @@ import { useAuth } from '@/lib/auth-context';
 import { isGlobalAdmin } from '@/lib/access';
 import { sendNotificationEmail } from '@/lib/email-client';
 import { sendPushToUser } from '@/lib/push';
-import { TASK_TYPES, TASK_STATUSES, TASK_PRIORITIES, getRoleLabel, canTransitionStatus } from '@/lib/constants';
+import {
+  TASK_TYPES,
+  TASK_PRIORITIES,
+  getRoleLabel,
+  canTransitionStatus,
+  getTaskStatusLabelForWorkstream,
+  getTaskStatusesForWorkstream,
+} from '@/lib/constants';
 import { formatDate, formatRelativeTime, cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import type { Task, Comment, CommentReaction, ActivityLog, Profile, Version, Project, TaskTestCase } from '@/lib/types';
+import type { Task, Comment, CommentReaction, ActivityLog, Milestone, Profile, Project, TaskTestCase, Workstream } from '@/lib/types';
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '🎉', '👀', '🙏'];
+const SUBTASK_PAGE_SIZE = 5;
+const SUBTASK_DONE_STATUSES = new Set(['released']);
 
 export default function TaskDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { user, profile } = useAuth();
   const taskParam = params.id as string;
+  const tabParam = searchParams.get('tab');
+  const initialDetailTab: 'comments' | 'subtasks' | 'testcases' =
+    tabParam === 'subtasks' || tabParam === 'testcases' ? tabParam : 'comments';
   const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
   const [taskId, setTaskId] = useState('');
@@ -100,7 +115,8 @@ export default function TaskDetailPage() {
   const [reactionPickerFor, setReactionPickerFor] = useState<string | null>(null);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
   const [members, setMembers] = useState<Profile[]>([]);
-  const [versions, setVersions] = useState<Version[]>([]);
+  const [milestones, setMilestones] = useState<Milestone[]>([]);
+  const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
   const [loading, setLoading] = useState(true);
   const [accessDenied, setAccessDenied] = useState(false);
 
@@ -142,22 +158,46 @@ export default function TaskDetailPage() {
   const [editTitleDraft, setEditTitleDraft] = useState('');
   const [descriptionDraft, setDescriptionDraft] = useState('');
   const [subtaskTitle, setSubtaskTitle] = useState('');
+  const [subtaskComment, setSubtaskComment] = useState('');
+  const [subtaskFiles, setSubtaskFiles] = useState<{ file: File; url: string }[]>([]);
+  const [subtaskType, setSubtaskType] = useState<Task['type']>('task');
+  const [subtaskPriority, setSubtaskPriority] = useState<Task['priority']>('medium');
+  const [subtaskAssignee, setSubtaskAssignee] = useState('none');
+  const [subtaskDueDate, setSubtaskDueDate] = useState('');
   const [subtaskCreating, setSubtaskCreating] = useState(false);
   const [subtaskFormOpen, setSubtaskFormOpen] = useState(false);
+  const [subtaskSearch, setSubtaskSearch] = useState('');
+  const [subtaskStatusFilters, setSubtaskStatusFilters] = useState<string[]>([]);
+  const [subtaskTypeFilters, setSubtaskTypeFilters] = useState<string[]>([]);
+  const [subtaskPriorityFilters, setSubtaskPriorityFilters] = useState<string[]>([]);
+  const [subtaskAssigneeFilters, setSubtaskAssigneeFilters] = useState<string[]>([]);
+  const [subtaskPage, setSubtaskPage] = useState(1);
+  const [detailTab, setDetailTab] = useState<'comments' | 'subtasks' | 'testcases'>(initialDetailTab);
   const ACTIVITY_PAGE_SIZE = 10;
   const ACTIVITY_PREVIEW_COUNT = 1;
 
   const commentImageInputRef = useRef<HTMLInputElement>(null);
+  const subtaskFileInputRef = useRef<HTMLInputElement>(null);
   const commentTextareaRef = useRef<HTMLTextAreaElement>(null);
   const editCommentTextareaRef = useRef<HTMLTextAreaElement>(null);
   const commentsListRef = useRef<HTMLDivElement>(null);
   const markedReadRef = useRef<string | null>(null);
+  const tabParamRef = useRef(tabParam);
+  tabParamRef.current = tabParam;
 
   // Keep the comment list scrolled to the latest message (scrolls only the list, never the page)
   useEffect(() => {
     const el = commentsListRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [comments.length]);
+
+  useEffect(() => {
+    if (tabParam === 'comments' || tabParam === 'subtasks' || tabParam === 'testcases') {
+      setDetailTab(tabParam);
+    } else if (!tabParam) {
+      setDetailTab('comments');
+    }
+  }, [tabParam]);
 
   const fetchTask = useCallback(async () => {
     if (!user) return;
@@ -180,6 +220,13 @@ export default function TaskDetailPage() {
     setTask(task);
     setEditTitle(task.title);
 
+    // Canonical URL: /app/tasks/<number>, never the UUID.
+    if (isUuid(taskParam)) {
+      const activeTab = tabParamRef.current;
+      const suffix = activeTab ? `?tab=${activeTab}` : '';
+      router.replace(`/app/tasks/${task.number}${suffix}`, { scroll: false });
+    }
+
     // Opening a task clears the unread notifications that point at it,
     // whether it was opened from the bell or from any other link.
     if (markedReadRef.current !== String(task.number)) {
@@ -192,7 +239,7 @@ export default function TaskDetailPage() {
         .eq('read', false);
     }
 
-    const [commentsRes, activityRes, membersRes, versionsRes, ownerRes, myMembershipRes, teamMembershipRes, teamMembersRes, subtasksRes, parentTaskRes, testCasesRes] = await Promise.all([
+    const [commentsRes, activityRes, membersRes, milestonesRes, workstreamsRes, ownerRes, myMembershipRes, teamMembershipRes, teamMembersRes, subtasksRes, parentTaskRes, testCasesRes] = await Promise.all([
       platform
         .from('comments')
         .select('*, profile:profiles(*)')
@@ -207,7 +254,14 @@ export default function TaskDetailPage() {
         .from('project_members')
         .select('profile:profiles(*)')
         .eq('project_id', task.project_id),
-      platform.from('versions').select('*').eq('project_id', task.project_id).order('created_at', { ascending: false }),
+      task.workstream_id
+        ? platform.from('milestones').select('*').eq('workstream_id', task.workstream_id).order('position', { ascending: true })
+        : Promise.resolve({ data: [] as Milestone[] }),
+      platform
+        .from('workstreams')
+        .select('id, project_id, parent_id, kind_key, name, slug, description, owner_id, status, workflow_template_id, start_date, due_date, position, archived_at, archived_by, created_at, updated_at')
+        .eq('project_id', task.project_id)
+        .order('position', { ascending: true }),
       platform.from('profiles').select('*').eq('id', task.project?.owner_id ?? '').maybeSingle(),
       platform
         .from('project_members')
@@ -288,10 +342,11 @@ export default function TaskDetailPage() {
       memberProfiles.push(task.reporter as Profile);
     }
     setMembers(memberProfiles);
-    setVersions((versionsRes.data as Version[]) ?? []);
+    setMilestones((milestonesRes.data as Milestone[]) ?? []);
+    setWorkstreams(((workstreamsRes.data as Workstream[]) ?? []).filter((stream) => !stream.archived_at));
 
     setLoading(false);
-  }, [user?.id, taskParam, profile?.role]);
+  }, [user?.id, taskParam, profile?.role, router]);
 
   useEffect(() => {
     fetchTask();
@@ -1029,36 +1084,121 @@ export default function TaskDetailPage() {
     }
   };
 
+  const applySubtaskFiles = (files: File[]) => {
+    const next = files.map((file) => ({ file, url: URL.createObjectURL(file) }));
+    setSubtaskFiles((current) => [...current, ...next]);
+  };
+
+  const removeSubtaskFile = (index: number) => {
+    setSubtaskFiles((current) => {
+      const target = current[index];
+      if (target) URL.revokeObjectURL(target.url);
+      return current.filter((_, i) => i !== index);
+    });
+  };
+
+  const clearSubtaskFiles = () => {
+    subtaskFiles.forEach((attachment) => URL.revokeObjectURL(attachment.url));
+    setSubtaskFiles([]);
+  };
+
+  const changeDetailTab = (value: string) => {
+    const next = value as 'comments' | 'subtasks' | 'testcases';
+    setDetailTab(next);
+    const base = `/app/tasks/${task?.number ?? taskParam}`;
+    router.replace(`${base}?tab=${next}`, { scroll: false });
+  };
+
+  const openSubtaskDialog = () => {
+    setSubtaskTitle('');
+    setSubtaskComment('');
+    clearSubtaskFiles();
+    setSubtaskType('task');
+    setSubtaskPriority(task?.priority ?? 'medium');
+    setSubtaskAssignee('none');
+    setSubtaskDueDate('');
+    setSubtaskFormOpen(true);
+  };
+
   const createSubtask = async () => {
     if (!task || !user || !subtaskTitle.trim()) return;
     setSubtaskCreating(true);
-    const { error } = await platform.from('tasks').insert({
-      project_id: task.project_id,
-      version_id: task.version_id ?? null,
-      parent_id: taskId,
-      title: subtaskTitle.trim(),
-      type: 'task',
-      status: 'open',
-      priority: task.priority,
-      reporter_id: user.id,
-    });
-    if (error) {
-      toast.error(error.message);
+    const { data: createdData, error } = await platform
+      .from('tasks')
+      .insert({
+        project_id: task.project_id,
+        version_id: task.version_id ?? null,
+        workstream_id: task.workstream_id ?? null,
+        milestone_id: task.milestone_id ?? null,
+        parent_id: taskId,
+        title: subtaskTitle.trim(),
+        type: subtaskType,
+        status: 'open',
+        priority: subtaskPriority,
+        assignee_id: subtaskAssignee === 'none' ? null : subtaskAssignee,
+        reporter_id: user.id,
+        due_date: subtaskDueDate || null,
+      })
+      .select()
+      .single();
+    if (error || !createdData) {
+      toast.error(error?.message ?? 'Could not create subtask');
       setSubtaskCreating(false);
       return;
     }
+    const created = createdData as unknown as Task;
+
     try {
+      const commentText = subtaskComment.trim();
+      const files = subtaskFiles.map((attachment) => attachment.file);
+      if (commentText || files.length > 0) {
+        const uploaded: { path: string; type: string | null; name: string }[] = [];
+        for (const file of files) {
+          const ext = file.name.split('.').pop() ?? 'png';
+          const fileType = file.type || null;
+          const storageName = `${task.project_id}/${created.id}/comments/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+          const { error: uploadError } = await platform.storage
+            .from('task-screenshots')
+            .upload(storageName, file, {
+              contentType: fileType ?? undefined,
+              cacheControl: '3600',
+            });
+          if (uploadError) throw uploadError;
+          uploaded.push({ path: storageName, type: fileType, name: file.name });
+        }
+        const singleAttachment = uploaded.length === 1 ? uploaded[0] : null;
+        const { error: commentError } = await platform.from('comments').insert({
+          task_id: created.id,
+          user_id: user.id,
+          message: uploaded.length === 0 ? commentText : commentText || 'Attachment',
+          image_path:
+            uploaded.length === 0
+              ? null
+              : uploaded.length === 1
+                ? uploaded[0].path
+                : JSON.stringify(uploaded),
+          file_type: singleAttachment?.type ?? null,
+          file_name: singleAttachment?.name ?? null,
+        });
+        if (commentError) throw commentError;
+      }
+
       await platform.from('activity_logs').insert({
         project_id: task.project_id,
         task_id: taskId,
         user_id: user.id,
         action: 'created a subtask',
         entity_type: 'task',
+        entity_id: created.id,
       });
-    } catch {
-      // non-fatal
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Subtask created, but comment/photo failed');
     }
+
+    setSubtaskFormOpen(false);
     setSubtaskTitle('');
+    setSubtaskComment('');
+    clearSubtaskFiles();
     setSubtaskCreating(false);
     await fetchTask();
     toast.success('Subtask created');
@@ -1181,7 +1321,43 @@ export default function TaskDetailPage() {
     setDeleteTaskOpen(false);
   };
 
+  const changeWorkstream = async (value: string) => {
+    if (!task || !user) return;
+    const nextWorkstreamId = value === 'none' ? null : value;
+    if (nextWorkstreamId === task.workstream_id) return;
+    const fromName = workstreams.find((stream) => stream.id === task.workstream_id)?.name ?? 'No workstream';
+    const toName = workstreams.find((stream) => stream.id === nextWorkstreamId)?.name ?? 'No workstream';
+    const { error } = await platform
+      .from('tasks')
+      .update({
+        workstream_id: nextWorkstreamId,
+        milestone_id: null,
+        status: 'open',
+      })
+      .eq('id', taskId);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    try {
+      await platform.from('activity_logs').insert({
+        project_id: task.project_id,
+        task_id: taskId,
+        user_id: user.id,
+        action: `moved task from ${fromName} to ${toName} and reset status to Open`,
+        entity_type: 'task',
+        entity_id: taskId,
+      });
+    } catch {
+      // non-fatal
+    }
+    await fetchTask();
+    toast.success(`Moved to ${toName}; status reset to Open`);
+  };
+
   const isProjectAdmin = myRole === 'project_admin' || teamRole === 'team_admin' || teamRole === 'owner';
+  const taskWorkstreamKind = workstreams.find((stream) => stream.id === task?.workstream_id)?.kind_key;
+  const taskStatusOptions = getTaskStatusesForWorkstream(taskWorkstreamKind);
   const canEdit = isProjectAdmin || isGlobalAdmin(profile) || task?.reporter_id === user?.id;
   const canDelete = isProjectAdmin || isGlobalAdmin(profile);
   const approvalStatus = task?.approval_status ?? 'approved';
@@ -1194,6 +1370,40 @@ export default function TaskDetailPage() {
     approvalStatus !== 'pending' &&
     (user?.id === task?.reporter_id || isProjectAdmin || isGlobalAdmin(profile));
   const allTestCasesChecked = testCases.length > 0 && testCases.every((tc) => tc.checked);
+  const subtaskDoneCount = subtasks.filter((sub) => SUBTASK_DONE_STATUSES.has(sub.status)).length;
+  const subtaskProgress = subtasks.length ? Math.round((subtaskDoneCount / subtasks.length) * 100) : 0;
+  const subtaskAssigneeOptions = useMemo(() => {
+    const people = new Map<string, Profile>();
+    for (const sub of subtasks) {
+      if (sub.assignee) people.set(sub.assignee.id, sub.assignee);
+    }
+    for (const member of members) {
+      if (member) people.set(member.id, member);
+    }
+    return [...people.values()];
+  }, [subtasks, members]);
+  const filteredSubtasks = useMemo(() => {
+    const term = subtaskSearch.trim().toLowerCase();
+    return subtasks.filter((sub) => {
+      if (subtaskStatusFilters.length > 0 && !subtaskStatusFilters.includes(sub.status)) return false;
+      if (subtaskTypeFilters.length > 0 && !subtaskTypeFilters.includes(sub.type)) return false;
+      if (subtaskPriorityFilters.length > 0 && !subtaskPriorityFilters.includes(sub.priority)) return false;
+      if (subtaskAssigneeFilters.length > 0 && !subtaskAssigneeFilters.includes(sub.assignee_id ?? '')) return false;
+      if (term && !sub.title.toLowerCase().includes(term)) return false;
+      return true;
+    });
+  }, [subtasks, subtaskSearch, subtaskStatusFilters, subtaskTypeFilters, subtaskPriorityFilters, subtaskAssigneeFilters]);
+  const subtaskTotalPages = Math.max(1, Math.ceil(filteredSubtasks.length / SUBTASK_PAGE_SIZE));
+  useEffect(() => {
+    setSubtaskPage(1);
+  }, [subtaskSearch, subtaskStatusFilters, subtaskTypeFilters, subtaskPriorityFilters, subtaskAssigneeFilters]);
+  useEffect(() => {
+    if (subtaskPage > subtaskTotalPages) setSubtaskPage(1);
+  }, [subtaskPage, subtaskTotalPages]);
+  const subtaskPageItems = filteredSubtasks.slice(
+    (subtaskPage - 1) * SUBTASK_PAGE_SIZE,
+    subtaskPage * SUBTASK_PAGE_SIZE
+  );
   const canManageTestCase = (tc: TaskTestCase) =>
     !!user && (tc.created_by === user.id || isGlobalAdmin(profile));
   const backHref = task?.version
@@ -1381,9 +1591,11 @@ export default function TaskDetailPage() {
                 </div>
               ) : (
                 <div className="flex items-start justify-between gap-4">
-                  <h1 className="text-xl font-semibold tracking-tight flex-1">{task.title}</h1>
+                  <h1 className="min-w-0 flex-1 break-words text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">
+                    {task.title}
+                  </h1>
                   {canEdit && (
-                    <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+                    <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setEditing(true)}>
                       Edit
                     </Button>
                   )}
@@ -1392,15 +1604,20 @@ export default function TaskDetailPage() {
             </CardContent>
           </Card>
 
-          {/* Comments */}
-          <Card className="card-hover animate-fade-in-up stagger-2 flex shrink-0 flex-col overflow-hidden xl:h-[calc(100vh_-_15rem)] xl:min-h-[560px]">
-            <CardHeader className="shrink-0">
-              <CardTitle className="text-base flex items-center gap-2">
-                <MessageSquare className="h-4 w-4" />
-                Comments ({comments.length})
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-0 flex-1 flex flex-col overflow-hidden">
+          {/* Comments / Subtasks / Test Cases */}
+          <Tabs
+            value={detailTab}
+            onValueChange={changeDetailTab}
+            className="flex flex-col gap-3"
+          >
+            <TabsList className="grid w-full max-w-md grid-cols-3 self-start">
+              <TabsTrigger value="comments">Comments ({comments.length})</TabsTrigger>
+              <TabsTrigger value="subtasks">Subtasks ({subtasks.length})</TabsTrigger>
+              <TabsTrigger value="testcases">Test Cases ({testCases.length})</TabsTrigger>
+            </TabsList>
+            <Card className="card-hover animate-fade-in-up stagger-2 flex shrink-0 flex-col overflow-hidden xl:h-[calc(100vh_-_15rem)] xl:min-h-[560px]">
+              <CardContent className="p-0 flex-1 flex flex-col overflow-hidden">
+                <TabsContent value="comments" className="m-0 flex-1 flex-col overflow-hidden data-[state=active]:flex">
               {/* Comment list — chat style (top) */}
               {comments.length === 0 ? (
                 <div className="py-10 flex-1 min-h-0">
@@ -2023,104 +2240,118 @@ export default function TaskDetailPage() {
                   </p>
                 </div>
               </div>
-            </CardContent>
-          </Card>
+                </TabsContent>
 
-          {/* Subtasks */}
-          <Card className="card-hover shrink-0 animate-fade-in-up stagger-3">
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
-              <CardTitle className="text-sm flex items-center gap-2">
-                <ListChecks className="h-4 w-4" />
-                Subtasks ({subtasks.length})
-              </CardTitle>
-              {!subtaskFormOpen && (
-                <Button size="sm" variant="outline" onClick={() => setSubtaskFormOpen(true)}>
-                  <Plus className="h-4 w-4 mr-1.5" />
-                  Add subtask
-                </Button>
-              )}
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {subtaskFormOpen && (
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                  <Input
-                    autoFocus
-                    placeholder="Subtask title..."
-                    value={subtaskTitle}
-                    onChange={(e) => setSubtaskTitle(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') createSubtask();
-                      if (e.key === 'Escape') {
-                        setSubtaskFormOpen(false);
-                        setSubtaskTitle('');
-                      }
-                    }}
-                  />
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      size="sm"
-                      onClick={createSubtask}
-                      disabled={subtaskCreating || !subtaskTitle.trim()}
-                    >
-                      {subtaskCreating ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Add'}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        setSubtaskFormOpen(false);
-                        setSubtaskTitle('');
-                      }}
-                    >
-                      Cancel
+                <TabsContent value="subtasks" className="m-0 flex-1 overflow-y-auto p-5 space-y-3">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-muted-foreground">
+                          {subtaskDoneCount} of {subtasks.length} completed
+                        </span>
+                        <span className="font-medium">{subtaskProgress}%</span>
+                      </div>
+                      <Progress value={subtaskProgress} className="h-1.5" />
+                    </div>
+                    <Button size="sm" variant="outline" onClick={openSubtaskDialog}>
+                      <Plus className="h-4 w-4 mr-1.5" />
+                      Add subtask
                     </Button>
                   </div>
-                </div>
-              )}
-              {subtasks.length === 0 ? (
-                <p className="py-2 text-center text-xs text-muted-foreground">
-                  No subtasks yet. Break this task into smaller pieces.
-                </p>
-              ) : (
-                <div className="space-y-1.5">
-                  {subtasks.map((sub) => (
-                    <Link
-                      key={sub.id}
-                      href={`/app/tasks/${sub.number}`}
-                      className="flex items-center gap-2.5 rounded-lg border border-border/50 px-3 py-2 transition-colors hover:border-border hover:bg-accent/40"
-                    >
-                      <TypeBadge type={sub.type} />
-                      <span className="font-mono text-[11px] text-muted-foreground">#{sub.number}</span>
-                      <span className="min-w-0 flex-1 truncate text-sm">{sub.title}</span>
-                      {sub.assignee && <UserAvatar profile={sub.assignee} className="h-5 w-5 shrink-0" />}
-                      {sub.approval_status === 'pending' && (
-                        <Badge
-                          variant="outline"
-                          className="border-amber-500/20 bg-amber-500/10 text-[10px] text-amber-600 dark:text-amber-400"
-                        >
-                          Approval pending
-                        </Badge>
-                      )}
-                      <StatusBadge status={sub.status} />
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
 
-          {/* Test Cases */}
-          <Card className="card-hover shrink-0 animate-fade-in-up stagger-4">
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
-              <CardTitle className="text-sm flex items-center gap-2">
-                <ListChecks className="h-4 w-4" />
-                Test Cases ({testCases.length})
-              </CardTitle>
-              <span className="text-xs text-muted-foreground">
-                {testCases.filter((tc) => tc.checked).length}/{testCases.length} checked
-              </span>
-            </CardHeader>
-            <CardContent className="space-y-3">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                    <Input
+                      value={subtaskSearch}
+                      onChange={(e) => setSubtaskSearch(e.target.value)}
+                      placeholder="Search subtasks..."
+                      className="h-9 w-full text-xs sm:w-44"
+                    />
+                    <MultiSelect
+                      options={taskStatusOptions.map((status) => ({
+                        value: status.value,
+                        label: status.label,
+                        hint: String(subtasks.filter((sub) => sub.status === status.value).length),
+                      }))}
+                      selected={subtaskStatusFilters}
+                      onChange={setSubtaskStatusFilters}
+                      placeholder="All statuses"
+                      searchPlaceholder="Search statuses..."
+                      className="w-full sm:w-40"
+                    />
+                    <MultiSelect
+                      options={TASK_TYPES.map((type) => ({ value: type.value, label: type.label }))}
+                      selected={subtaskTypeFilters}
+                      onChange={setSubtaskTypeFilters}
+                      placeholder="All types"
+                      searchPlaceholder="Search types..."
+                      className="w-full sm:w-32"
+                    />
+                    <MultiSelect
+                      options={TASK_PRIORITIES.map((priority) => ({ value: priority.value, label: priority.label }))}
+                      selected={subtaskPriorityFilters}
+                      onChange={setSubtaskPriorityFilters}
+                      placeholder="All priorities"
+                      searchPlaceholder="Search priorities..."
+                      className="w-full sm:w-36"
+                    />
+                    <MultiSelect
+                      options={subtaskAssigneeOptions.map((person) => ({
+                        value: person.id,
+                        label: person.full_name ?? person.email,
+                      }))}
+                      selected={subtaskAssigneeFilters}
+                      onChange={setSubtaskAssigneeFilters}
+                      placeholder="Anyone"
+                      searchPlaceholder="Search people..."
+                      className="w-full sm:w-40"
+                    />
+                  </div>
+
+                  {filteredSubtasks.length === 0 ? (
+                    <p className="py-2 text-center text-xs text-muted-foreground">
+                      {subtasks.length === 0
+                        ? 'No subtasks yet. Break this task into smaller pieces.'
+                        : 'No subtasks match these filters.'}
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {subtaskPageItems.map((sub) => (
+                        <Link
+                          key={sub.id}
+                          href={`/app/tasks/${sub.number}`}
+                          className="flex items-center gap-2.5 rounded-lg border border-border/50 px-3 py-2 transition-colors hover:border-border hover:bg-accent/40"
+                        >
+                          <TypeBadge type={sub.type} />
+                          <span className="font-mono text-[11px] text-muted-foreground">#{sub.number}</span>
+                          <span className="min-w-0 flex-1 truncate text-sm">{sub.title}</span>
+                          {sub.assignee && <UserAvatar profile={sub.assignee} className="h-5 w-5 shrink-0" />}
+                          {sub.approval_status === 'pending' && (
+                            <Badge
+                              variant="outline"
+                              className="border-amber-500/20 bg-amber-500/10 text-[10px] text-amber-600 dark:text-amber-400"
+                            >
+                              Approval pending
+                            </Badge>
+                          )}
+                          <StatusBadge
+                            status={sub.status}
+                            label={getTaskStatusLabelForWorkstream(sub.status, taskWorkstreamKind)}
+                          />
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                  <PaginationControls
+                    page={subtaskPage}
+                    pageSize={SUBTASK_PAGE_SIZE}
+                    total={filteredSubtasks.length}
+                    onPageChange={setSubtaskPage}
+                  />
+                </TabsContent>
+                <TabsContent value="testcases" className="m-0 flex-1 overflow-y-auto p-5 space-y-3">
+                  <p className="text-xs text-muted-foreground">
+                    {testCases.filter((tc) => tc.checked).length}/{testCases.length} checked
+                  </p>
               <div className="space-y-2">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <Input
@@ -2253,11 +2484,13 @@ export default function TaskDetailPage() {
                   })}
                 </Accordion>
               )}
-              <p className="text-[11px] text-muted-foreground">
-                After development is complete and the task is in Testing, check every case before marking Testing Completed.
-              </p>
-            </CardContent>
-          </Card>
+                  <p className="text-[11px] text-muted-foreground">
+                    After development is complete and the task is in Testing, check every case before marking Testing Completed.
+                  </p>
+                </TabsContent>
+              </CardContent>
+            </Card>
+          </Tabs>
         </div>
 
         {/* Sidebar */}
@@ -2279,7 +2512,7 @@ export default function TaskDetailPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {TASK_STATUSES.map((s: any) => (
+                    {taskStatusOptions.map((s) => (
                       <SelectItem
                         key={s.value}
                         value={s.value}
@@ -2481,21 +2714,44 @@ export default function TaskDetailPage() {
                 </Popover>
               </div>
 
-              {/* Version */}
+              {/* Workstream */}
               <div className="space-y-1.5">
-                <label className="text-xs text-muted-foreground">Version</label>
+                <label className="text-xs text-muted-foreground">Workstream</label>
                 <Select
-                  value={task.version_id ?? 'none'}
-                  onValueChange={(v) => updateTask({ version_id: v === 'none' ? null : v })}
-                  disabled={!canEdit}
+                  value={task.workstream_id ?? 'none'}
+                  onValueChange={changeWorkstream}
+                  disabled={!canEdit && !myRole}
                 >
                   <SelectTrigger className="h-9">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">No version</SelectItem>
-                    {versions.map((v: any) => (
-                      <SelectItem key={v.id} value={v.id}>{v.name}</SelectItem>
+                    <SelectItem value="none">No workstream</SelectItem>
+                    {workstreams.map((stream) => (
+                      <SelectItem key={stream.id} value={stream.id}>{stream.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-muted-foreground">
+                  Moving to another stream resets status to Open.
+                </p>
+              </div>
+
+              {/* Milestone */}
+              <div className="space-y-1.5">
+                <label className="text-xs text-muted-foreground">Milestone</label>
+                <Select
+                  value={task.milestone_id ?? 'none'}
+                  onValueChange={(v) => updateTask({ milestone_id: v === 'none' ? null : v })}
+                  disabled={!canEdit || milestones.length === 0}
+                >
+                  <SelectTrigger className="h-9">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">No milestone</SelectItem>
+                    {milestones.map((milestone) => (
+                      <SelectItem key={milestone.id} value={milestone.id}>{milestone.name}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -2592,6 +2848,148 @@ export default function TaskDetailPage() {
           </Card>
         </div>
       </div>
+
+      {/* Add subtask */}
+      <Dialog
+        open={subtaskFormOpen}
+        onOpenChange={(open) => {
+          setSubtaskFormOpen(open);
+          if (!open) {
+            setSubtaskTitle('');
+            setSubtaskComment('');
+            clearSubtaskFiles();
+          }
+        }}
+      >
+        <DialogContent className="max-w-lg max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
+          <DialogHeader>
+            <DialogTitle>Add subtask</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2 min-w-0 overflow-y-auto min-h-0">
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Title *</label>
+              <Input
+                value={subtaskTitle}
+                onChange={(e) => setSubtaskTitle(e.target.value)}
+                placeholder="e.g. Fix login page styling"
+                autoFocus
+              />
+            </div>
+            <div className="space-y-2 min-w-0">
+              <label className="text-sm font-medium block">Comment</label>
+              {subtaskFiles.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {subtaskFiles.map((attachment, index) => (
+                    <div key={`${attachment.file.name}-${index}`} className="relative">
+                      <img
+                        src={attachment.url}
+                        alt={attachment.file.name}
+                        className="h-24 w-24 rounded-lg border border-border object-cover"
+                      />
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="icon"
+                        className="absolute -top-2 -right-2 h-6 w-6"
+                        onClick={() => removeSubtaskFile(index)}
+                      >
+                        <X className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <Textarea
+                value={subtaskComment}
+                onChange={(e) => setSubtaskComment(e.target.value)}
+                rows={3}
+                placeholder="Add a comment... (optional)"
+              />
+              <div className="flex items-center gap-2">
+                <input
+                  ref={subtaskFileInputRef}
+                  type="file"
+                  multiple
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files ?? []);
+                    if (files.length) applySubtaskFiles(files);
+                    if (subtaskFileInputRef.current) subtaskFileInputRef.current.value = '';
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => subtaskFileInputRef.current?.click()}
+                >
+                  <FileIcon className="h-4 w-4 mr-2" />
+                  Attach photo
+                </Button>
+                {subtaskFiles.length > 0 && (
+                  <span className="text-xs text-muted-foreground">
+                    {subtaskFiles.length} photo{subtaskFiles.length === 1 ? '' : 's'} attached
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Type</label>
+                <Select value={subtaskType} onValueChange={(value) => setSubtaskType(value as Task['type'])}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {TASK_TYPES.map((type) => (
+                      <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Priority</label>
+                <Select value={subtaskPriority} onValueChange={(value) => setSubtaskPriority(value as Task['priority'])}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {TASK_PRIORITIES.map((priority) => (
+                      <SelectItem key={priority.value} value={priority.value}>{priority.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Assignee</label>
+                <Select value={subtaskAssignee} onValueChange={setSubtaskAssignee}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Unassigned</SelectItem>
+                    {members.map((member) => (
+                      <SelectItem key={member.id} value={member.id}>
+                        {member.full_name ?? member.email}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Due date</label>
+                <DatePicker value={subtaskDueDate} onChange={setSubtaskDueDate} placeholder="No due date" />
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSubtaskFormOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={createSubtask} disabled={subtaskCreating || !subtaskTitle.trim()}>
+              {subtaskCreating && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Create subtask
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete message confirmation */}
       <Dialog open={!!deleteCommentId} onOpenChange={(open) => { if (!open) setDeleteCommentId(null); }}>

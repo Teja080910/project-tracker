@@ -13,7 +13,7 @@ const colorClasses: Record<string, string> = {
   purple: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20',
 };
 
-export function StatusBadge({ status, className }: { status: string; className?: string }) {
+export function StatusBadge({ status, className, label }: { status: string; className?: string; label?: string }) {
   const meta = getTaskStatusMeta(status);
   const Icon = meta.icon;
   return (
@@ -22,7 +22,7 @@ export function StatusBadge({ status, className }: { status: string; className?:
       className={cn('gap-1.5 font-medium transition-all duration-200', colorClasses[meta.color], className)}
     >
       <Icon className="h-3 w-3" />
-      {meta.label}
+      {label ?? meta.label}
     </Badge>
   );
 }

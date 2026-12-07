@@ -20,6 +20,7 @@ const BUCKET_PATHS: Record<string, string> = {
   avatars: 'pt-avatars',
   'task-screenshots': 'pt-task-screenshots',
   docs: 'pt-task-screenshots',
+  assets: 'pt-task-screenshots',
 };
 
 export type QueryError = { message: string; code?: string; details?: string; hint?: string };
@@ -122,6 +123,12 @@ const RELATION_FK: Record<string, string> = {
   actor: 'actor_id',
   uploader: 'uploaded_by',
   profile: 'user_id',
+  workstream: 'workstream_id',
+  milestone: 'milestone_id',
+  task_kind: 'task_kind_id',
+  template: 'workflow_template_id',
+  asset: 'asset_id',
+  stakeholder: 'stakeholder_id',
 };
 
 type RelationSpec = { alias: string; table: string; fk: string };

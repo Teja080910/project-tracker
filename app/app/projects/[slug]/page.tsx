@@ -7,7 +7,7 @@ import {
   FolderKanban,
   Plus,
   Users,
-  Tag,
+  Layers3,
   Calendar,
   Trash2,
   UserPlus,
@@ -48,17 +48,23 @@ import {
 import { BackButton } from '@/components/shared/back-button';
 import { UserAvatar } from '@/components/shared/user-avatar';
 import { EmptyState } from '@/components/shared/empty-state';
-import { PaginationControls } from '@/components/shared/pagination';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
 import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
 import { sendNotificationEmail } from '@/lib/email-client';
 import { sendPushToUser } from '@/lib/push';
-import { getProjectStatusMeta, getRoleLabel, getVersionStatusMeta } from '@/lib/constants';
+import {
+  PROJECT_ROLES,
+  getProjectKindLabel,
+  getProjectStatusMeta,
+  getRoleLabel,
+  getWorkflowTemplateForKind,
+  loadTrackerConfig,
+} from '@/lib/constants';
 import { formatDate, formatRelativeTime, cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import type { Project, ProjectMember, Profile, Version, ProjectApk, Team } from '@/lib/types';
+import type { Project, ProjectMember, Profile, ProjectApk, Team, Workstream } from '@/lib/types';
 
 export default function ProjectDetailPage() {
   const params = useParams();
@@ -68,7 +74,9 @@ export default function ProjectDetailPage() {
 
   const [project, setProject] = useState<Project | null>(null);
   const [members, setMembers] = useState<ProjectMember[]>([]);
-  const [versions, setVersions] = useState<Version[]>([]);
+  const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
+  const [workstreamOwners, setWorkstreamOwners] = useState<Record<string, Profile>>({});
+  const [kindLabel, setKindLabel] = useState('');
   const [allProfiles, setAllProfiles] = useState<Profile[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamRole, setTeamRole] = useState<string | null>(null);
@@ -83,10 +91,9 @@ export default function ProjectDetailPage() {
   const [editDescription, setEditDescription] = useState('');
   const [editClientName, setEditClientName] = useState('');
   const [editTeamId, setEditTeamId] = useState('');
+  const [editKindKey, setEditKindKey] = useState('software');
   const [saving, setSaving] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [page, setPage] = useState(1);
-  const PAGE_SIZE = 10;
   const [deleteProjectOpen, setDeleteProjectOpen] = useState(false);
   const [deleteProjectLoading, setDeleteProjectLoading] = useState(false);
   const [removeMemberTarget, setRemoveMemberTarget] = useState<ProjectMember | null>(null);
@@ -125,21 +132,31 @@ export default function ProjectDetailPage() {
     }
     const pid = projectRow.id;
 
-    const [membersRes, versionsRes, teamAccess, teamRes] = await Promise.all([
+    const [membersRes, workstreamsRes, teamAccess, teamRes] = await Promise.all([
       platform
         .from('project_members')
         .select('*, profile:profiles(*)')
         .eq('project_id', pid)
         .order('created_at', { ascending: true }),
-      platform.from('versions').select('*').eq('project_id', pid).order('created_at', { ascending: false }),
+      platform.from('workstreams').select('*').eq('project_id', pid).order('position', { ascending: true }),
       loadTeamAccess(user.id),
       isGlobalAdmin(profile)
         ? platform.from('teams').select('*').order('name', { ascending: true })
         : Promise.resolve({ data: [] as Team[] }),
     ]);
 
+    const visibleStreams = ((workstreamsRes.data as Workstream[]) ?? []).filter((stream) => !stream.archived_at);
+    setWorkstreams(visibleStreams);
+    const ownerIds = [...new Set(visibleStreams.map((stream) => stream.owner_id).filter(Boolean))] as string[];
+    if (ownerIds.length) {
+      const { data: ownerData } = await platform.from('profiles').select('*').in('id', ownerIds);
+      setWorkstreamOwners(
+        Object.fromEntries(((ownerData as Profile[]) ?? []).map((person) => [person.id, person]))
+      );
+    } else {
+      setWorkstreamOwners({});
+    }
     setMembers((membersRes.data as unknown as ProjectMember[]) ?? []);
-    setVersions((versionsRes.data as Version[]) ?? []);
 
     const myMembership = (membersRes.data as unknown as ProjectMember[])?.find((m: any) => m.user_id === user.id);
     setMyRole(myMembership?.role ?? null);
@@ -213,6 +230,10 @@ export default function ProjectDetailPage() {
   useEffect(() => {
     fetchProject();
   }, [fetchProject]);
+
+  useEffect(() => {
+    void loadTrackerConfig().then(() => setKindLabel(getProjectKindLabel(project?.kind_key)));
+  }, [project?.kind_key]);
 
   const getPublicApkUrl = (storagePath: string) =>
     platform.storage.from('apks').getPublicUrl(storagePath).data.publicUrl;
@@ -483,7 +504,11 @@ export default function ProjectDetailPage() {
       description: editDescription.trim() || null,
       client_name: editClientName.trim() || null,
     };
-    if (globalAdmin) patch.team_id = editTeamId || null;
+    if (globalAdmin) {
+      patch.team_id = editTeamId || null;
+      patch.kind_key = editKindKey;
+      patch.workflow_template_id = getWorkflowTemplateForKind(editKindKey)?.id ?? null;
+    }
     const { error } = await platform
       .from('projects')
       .update(patch)
@@ -515,12 +540,6 @@ export default function ProjectDetailPage() {
   useEffect(() => {
     if (memberPage > memberTotalPages) setMemberPage(1);
   }, [memberPage, memberTotalPages, memberSearch]);
-
-  const pageVersions = versions.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const totalPages = Math.max(1, Math.ceil(versions.length / PAGE_SIZE));
-  useEffect(() => {
-    if (page > totalPages) setPage(1);
-  }, [page, totalPages]);
 
   if (loading) {
     return (
@@ -612,6 +631,9 @@ export default function ProjectDetailPage() {
             >
               {statusMeta.label}
             </Badge>
+            {project.kind_key && (
+              <Badge variant="outline" className="text-xs">{kindLabel || getProjectKindLabel(project.kind_key)}</Badge>
+            )}
             {project.team?.name && (
               <Badge variant="secondary" className="text-xs">{project.team.name}</Badge>
             )}
@@ -634,6 +656,7 @@ export default function ProjectDetailPage() {
               setEditDescription(project.description ?? '');
               setEditClientName(project.client_name ?? '');
               setEditTeamId(project.team_id ?? '');
+              setEditKindKey(project.kind_key ?? 'software');
             }
           }}>
             <DialogTrigger asChild>
@@ -682,6 +705,22 @@ export default function ProjectDetailPage() {
                     </p>
                   )}
                 </div>
+                {globalAdmin && (
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium">Project Type</label>
+                    <Select value={editKindKey} onValueChange={setEditKindKey}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="software">Software</SelectItem>
+                        <SelectItem value="marketing">Marketing</SelectItem>
+                        <SelectItem value="general">General</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <p className="text-[11px] text-muted-foreground">
+                      Changing the type also switches the task workflow template.
+                    </p>
+                  </div>
+                )}
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Status</label>
                   <Select
@@ -742,11 +781,11 @@ export default function ProjectDetailPage() {
           <CardContent className="p-4">
             <div className="flex items-center gap-2 text-muted-foreground mb-1">
               <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/10 text-amber-500 transition-transform duration-200 group-hover:scale-110">
-                <Tag className="h-3.5 w-3.5" />
+                <Layers3 className="h-3.5 w-3.5" />
               </div>
-              <span className="text-xs">Versions</span>
+              <span className="text-xs">Workstreams</span>
             </div>
-            <p className="text-sm font-medium mt-1">{versions.length}</p>
+            <p className="text-sm font-medium mt-1">{workstreams.length}</p>
           </CardContent>
         </Card>
         <Card className="card-hover group">
@@ -815,30 +854,28 @@ export default function ProjectDetailPage() {
         </Card>
       )}
 
-      {/* Versions */}
+      {/* Workstreams */}
       <div className="space-y-4 animate-fade-in-up stagger-1">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-medium">All Versions</h3>
-          {canManage && (
-            <Button size="sm" asChild>
-              <Link href={`/app/projects/${projectSlug}/versions/new`}>
-                <Plus className="h-4 w-4 mr-2" />
-                New Version
-              </Link>
-            </Button>
-          )}
+          <h3 className="text-sm font-medium">Workstreams ({workstreams.length})</h3>
+          <Button size="sm" variant="outline" asChild>
+            <Link href={`/app/projects/${projectSlug}/workstreams`}>
+              <Plus className="h-4 w-4 mr-2" />
+              {canManage ? 'New Workstream' : 'View Workstreams'}
+            </Link>
+          </Button>
         </div>
-        {versions.length === 0 ? (
+        {workstreams.length === 0 ? (
           <Card>
             <CardContent className="py-6">
               <EmptyState
-                icon={Tag}
-                title="No versions yet"
-                description="Create a version to start organizing tasks"
+                icon={Layers3}
+                title="No workstreams yet"
+                description="Workstreams organize tasks, docs and assets by area of work."
                 action={
                   canManage ? (
                     <Button size="sm" asChild>
-                      <Link href={`/app/projects/${projectSlug}/versions/new`}>New Version</Link>
+                      <Link href={`/app/projects/${projectSlug}/workstreams`}>New Workstream</Link>
                     </Button>
                   ) : undefined
                 }
@@ -846,33 +883,26 @@ export default function ProjectDetailPage() {
             </CardContent>
           </Card>
         ) : (
-          <div className="space-y-2">
-            {pageVersions.map((version: any) => {
-              const vMeta = getVersionStatusMeta(version.status);
+          <div className="grid gap-2 sm:grid-cols-2">
+            {workstreams.map((stream) => {
+              const owner = workstreamOwners[stream.owner_id ?? ''];
               return (
-                <Link
-                  key={version.id}
-                  href={`/app/projects/${projectSlug}/versions/${version.slug}`}
-                >
+                <Link key={stream.id} href={`/app/projects/${projectSlug}/workstreams/${stream.slug}`}>
                   <Card className="card-hover cursor-pointer group">
-                    <CardContent className="p-4 flex items-center gap-4">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary transition-transform duration-200 group-hover:scale-110">
-                        <Tag className="h-5 w-5" />
+                    <CardContent className="flex items-center gap-3 p-3">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary transition-transform duration-200 group-hover:scale-110">
+                        <Layers3 className="h-4 w-4" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <h4 className="font-medium text-sm">{version.name}</h4>
-                        {version.description && (
-                          <p className="text-xs text-muted-foreground truncate">{version.description}</p>
-                        )}
-                        <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
-                          {version.release_date && <span>Release: {formatDate(version.release_date)}</span>}
-                        </div>
+                        <h4 className="truncate font-medium text-sm">{stream.name}</h4>
+                        <p className="text-xs text-muted-foreground">
+                          {stream.kind_key.replace(/_/g, ' ')}
+                          {owner ? ` · ${owner.full_name ?? owner.email}` : ''}
+                          {stream.due_date ? ` · Due ${formatDate(stream.due_date)}` : ''}
+                        </p>
                       </div>
-                      <Badge
-                        variant="outline"
-                        className={`text-xs bg-${vMeta.color}-500/10 text-${vMeta.color}-600 dark:text-${vMeta.color}-400 border-${vMeta.color}-500/20`}
-                      >
-                        {vMeta.label}
+                      <Badge variant="outline" className="shrink-0 text-[10px]">
+                        {stream.status.replace(/_/g, ' ')}
                       </Badge>
                     </CardContent>
                   </Card>
@@ -881,12 +911,6 @@ export default function ProjectDetailPage() {
             })}
           </div>
         )}
-        <PaginationControls
-          page={page}
-          pageSize={PAGE_SIZE}
-          total={versions.length}
-          onPageChange={setPage}
-        />
       </div>
 
       {/* Members */}
@@ -991,10 +1015,9 @@ export default function ProjectDetailPage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="project_admin">Project Admin</SelectItem>
-                        <SelectItem value="developer">Developer</SelectItem>
-                        <SelectItem value="tester">Tester</SelectItem>
-                        <SelectItem value="viewer">Viewer</SelectItem>
+                        {PROJECT_ROLES.map((role) => (
+                          <SelectItem key={role.value} value={role.value}>{role.label}</SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -1039,10 +1062,9 @@ export default function ProjectDetailPage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="project_admin">Project Admin</SelectItem>
-                        <SelectItem value="developer">Developer</SelectItem>
-                        <SelectItem value="tester">Tester</SelectItem>
-                        <SelectItem value="viewer">Viewer</SelectItem>
+                        {PROJECT_ROLES.map((role) => (
+                          <SelectItem key={role.value} value={role.value}>{role.label}</SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                     <Button
@@ -1070,8 +1092,14 @@ export default function ProjectDetailPage() {
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-medium flex items-center gap-2">
             <Package className="h-4 w-4" />
-            APK Builds
+            APK Builds (legacy)
             <Badge variant="secondary" className="text-xs">{apks.length}/5</Badge>
+            <Link
+              href={`/app/projects/${projectSlug}/assets`}
+              className="ml-1 text-[11px] font-normal text-primary hover:underline"
+            >
+              View all assets →
+            </Link>
           </h3>
           {canUploadApk && (
             <>

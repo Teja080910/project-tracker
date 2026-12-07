@@ -15,8 +15,10 @@ import {
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 import {
   Dialog,
   DialogContent,
@@ -40,7 +42,7 @@ import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
 import { formatRelativeTime, cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import type { Project, ProjectDoc } from '@/lib/types';
+import type { Project, ProjectDoc, Workstream } from '@/lib/types';
 
 interface DocNode extends ProjectDoc {
   children: DocNode[];
@@ -181,15 +183,21 @@ function ProjectDocsContent() {
 
   const [project, setProject] = useState<Project | null>(null);
   const [docs, setDocs] = useState<ProjectDoc[]>([]);
+  const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
+  const [workstreamFilter, setWorkstreamFilter] = useState('all');
+  const [showArchived, setShowArchived] = useState(false);
   const [loading, setLoading] = useState(true);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editContent, setEditContent] = useState('');
+  const [editVisibility, setEditVisibility] = useState('team');
   const [saving, setSaving] = useState(false);
   const [newPageOpen, setNewPageOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newParentId, setNewParentId] = useState('none');
+  const [newWorkstreamId, setNewWorkstreamId] = useState('none');
+  const [newVisibility, setNewVisibility] = useState('team');
   const [creating, setCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ProjectDoc | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -215,12 +223,21 @@ function ProjectDocsContent() {
       setLoading(false);
       return;
     }
-    const { data: docsData } = await platform
-      .from('project_docs')
-      .select('*')
-      .eq('project_id', projectData.id)
-      .order('created_at', { ascending: true });
-    setDocs((docsData as ProjectDoc[]) ?? []);
+    const [docsRes, streamsRes] = await Promise.all([
+      platform
+        .from('project_docs')
+        .select('*')
+        .eq('project_id', projectData.id)
+        .order('created_at', { ascending: true }),
+      platform
+        .from('workstreams')
+        .select('*')
+        .eq('project_id', projectData.id)
+        .is('archived_at', null)
+        .order('position', { ascending: true }),
+    ]);
+    setDocs((docsRes.data as ProjectDoc[]) ?? []);
+    setWorkstreams((streamsRes.data as Workstream[]) ?? []);
     setLoading(false);
   }, [user, projectSlug]);
 
@@ -228,11 +245,20 @@ function ProjectDocsContent() {
     fetchData();
   }, [fetchData]);
 
-  const tree = useMemo(() => buildTree(docs), [docs]);
+  const visibleDocs = useMemo(
+    () =>
+      docs.filter((doc) => showArchived || !doc.archived_at).filter((doc) => {
+        if (workstreamFilter === 'all') return true;
+        if (workstreamFilter === 'none') return !doc.workstream_id;
+        return doc.workstream_id === workstreamFilter;
+      }),
+    [docs, showArchived, workstreamFilter]
+  );
+  const tree = useMemo(() => buildTree(visibleDocs), [visibleDocs]);
   const flatDocs = useMemo(() => flattenTree(tree), [tree]);
   const selectedDoc = useMemo(
-    () => docs.find((d: any) => d.id === selectedId) ?? null,
-    [docs, selectedId]
+    () => visibleDocs.find((d: any) => d.id === selectedId) ?? null,
+    [visibleDocs, selectedId]
   );
 
   const toggleCollapsed = (id: string) => {
@@ -247,6 +273,8 @@ function ProjectDocsContent() {
   const openNewPage = (parentId: string | null) => {
     setNewTitle('');
     setNewParentId(parentId ?? 'none');
+    setNewWorkstreamId('none');
+    setNewVisibility('team');
     setNewPageOpen(true);
   };
 
@@ -259,6 +287,8 @@ function ProjectDocsContent() {
       .insert({
         project_id: project.id,
         parent_id: newParentId === 'none' ? null : newParentId,
+        workstream_id: newWorkstreamId === 'none' ? null : newWorkstreamId,
+        visibility: newVisibility,
         title,
         content: '',
         created_by: user.id,
@@ -277,6 +307,7 @@ function ProjectDocsContent() {
     selectDoc(created.id);
     setEditTitle(title);
     setEditContent('');
+    setEditVisibility(newVisibility);
     setEditing(true);
     toast.success('Page created');
   };
@@ -285,6 +316,7 @@ function ProjectDocsContent() {
     if (!selectedDoc) return;
     setEditTitle(selectedDoc.title);
     setEditContent(selectedDoc.content);
+    setEditVisibility(selectedDoc.visibility ?? 'team');
     setEditing(true);
   };
 
@@ -294,7 +326,7 @@ function ProjectDocsContent() {
     setSaving(true);
     const { error } = await platform
       .from('project_docs')
-      .update({ title, content: editContent, updated_by: user.id })
+      .update({ title, content: editContent, visibility: editVisibility, updated_by: user.id })
       .eq('id', selectedDoc.id);
     setSaving(false);
     if (error) {
@@ -365,6 +397,25 @@ function ProjectDocsContent() {
         </Button>
       </div>
 
+      <div className="flex flex-wrap items-center gap-3">
+        <Select value={workstreamFilter} onValueChange={setWorkstreamFilter}>
+          <SelectTrigger className="w-48">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All workstreams</SelectItem>
+            <SelectItem value="none">Project pages</SelectItem>
+            {workstreams.map((stream) => (
+              <SelectItem key={stream.id} value={stream.id}>{stream.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Switch checked={showArchived} onCheckedChange={setShowArchived} />
+          Show archived
+        </label>
+      </div>
+
       <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
         {/* Pages tree */}
         <div className={cn(selectedDoc ? 'hidden lg:block' : 'block')}>
@@ -423,6 +474,18 @@ function ProjectDocsContent() {
                     className="text-lg font-semibold"
                     placeholder="Page title"
                   />
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">Visibility</span>
+                    <Select value={editVisibility} onValueChange={setEditVisibility}>
+                      <SelectTrigger className="h-8 w-36 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="team">Team</SelectItem>
+                        <SelectItem value="private">Private</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                   <RichTextEditor
                     key={selectedDoc.id}
                     content={editContent}
@@ -472,9 +535,13 @@ function ProjectDocsContent() {
                       </Button>
                     </div>
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Updated {formatRelativeTime(selectedDoc.updated_at)}
-                  </p>
+                  <div className="mt-1 flex items-center gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      Updated {formatRelativeTime(selectedDoc.updated_at)}
+                    </p>
+                    <Badge variant="outline" className="text-[10px]">{selectedDoc.visibility ?? 'team'}</Badge>
+                    {selectedDoc.archived_at && <Badge variant="secondary" className="text-[10px]">Archived</Badge>}
+                  </div>
                   <div className="mt-5">
                     {selectedDoc.content ? (
                       <div
@@ -512,6 +579,32 @@ function ProjectDocsContent() {
                   if (e.key === 'Enter' && !creating) createPage();
                 }}
               />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Workstream</label>
+              <Select value={newWorkstreamId} onValueChange={setNewWorkstreamId}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Project page</SelectItem>
+                  {workstreams.map((stream) => (
+                    <SelectItem key={stream.id} value={stream.id}>{stream.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Visibility</label>
+              <Select value={newVisibility} onValueChange={setNewVisibility}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="team">Team</SelectItem>
+                  <SelectItem value="private">Private</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">Parent page</label>
