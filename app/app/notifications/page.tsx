@@ -171,6 +171,10 @@ function NotificationsContent() {
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
+    if (!deleteTarget.reviewed) {
+      toast.error('Mark the notification as Reviewed before deleting');
+      return;
+    }
     setDeleteLoading(true);
     await deleteNotification(deleteTarget.id);
     setDeleteLoading(false);
