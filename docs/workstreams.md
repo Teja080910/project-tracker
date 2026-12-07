@@ -38,7 +38,8 @@ Task lifecycle stays the same internally; labels change by workstream kind.
 
 | Workstream kind | Label overrides |
 | --- | --- |
-| `development`, `deployment` | Open, In Progress, Development Completed, Testing, Testing Completed, Released, Cancelled |
+| `development` | Open, In Progress, Development Completed, Testing, Testing Completed, Released, Cancelled |
+| `deployment` | Open, In Progress, Deployment Completed, Deployment Check, Deployment Check Completed, Deployed, Cancelled |
 | `marketing` | Open, In Progress, Ready, In Review, Approved, Published, Cancelled |
 | `finance` | Pending, In Progress, Completed, Review, Approved, Paid, Cancelled |
 | `operations` | Open, In Progress, Completed, Review, Approved, Closed, Cancelled |

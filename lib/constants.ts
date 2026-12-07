@@ -195,6 +195,12 @@ export function getWorkstreamStatuses(kindKey?: string | null) {
 }
 
 const TASK_STATUS_LABEL_OVERRIDES: Record<string, Record<string, string>> = {
+  deployment: {
+    testing: 'Deployment Check',
+    test_release: 'Deployment Check Completed',
+    released: 'Deployed',
+    completed: 'Deployment Completed',
+  },
   marketing: {
     testing: 'In Review',
     test_release: 'Approved',
