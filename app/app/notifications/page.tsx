@@ -229,9 +229,37 @@ function NotificationsContent() {
       <div className="flex items-center justify-between animate-fade-in-up">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Notifications</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            {notifications.length} total · {unreadCount} unread
-          </p>
+          <div className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
+            <button
+              type="button"
+              onClick={() => {
+                setReadFilter('all');
+                updateParams({ read: 'all' });
+              }}
+              className={
+                readFilter === 'all'
+                  ? 'font-medium text-foreground'
+                  : 'transition-colors hover:text-foreground'
+              }
+            >
+              <span className="font-semibold text-foreground">{notifications.length}</span> total
+            </button>
+            <span>·</span>
+            <button
+              type="button"
+              onClick={() => {
+                setReadFilter('unread');
+                updateParams({ read: 'unread' });
+              }}
+              className={
+                readFilter === 'unread'
+                  ? 'font-medium text-blue-500'
+                  : 'transition-colors hover:text-foreground'
+              }
+            >
+              <span className="font-semibold">{unreadCount}</span> unread
+            </button>
+          </div>
         </div>
         {unreadCount > 0 && (
           <Button variant="outline" size="sm" onClick={markAllRead} className="hover:shadow-soft transition-all duration-200">
