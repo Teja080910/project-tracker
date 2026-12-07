@@ -56,6 +56,7 @@ function NotificationsContent() {
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [priorityFilter, setPriorityFilter] = useState<string>(() => searchParams.get('priority') ?? 'all');
   const [typeFilter, setTypeFilter] = useState<string>(() => searchParams.get('type') ?? 'all');
+  const [readFilter, setReadFilter] = useState<string>(() => searchParams.get('read') ?? 'all');
   const [search, setSearch] = useState<string>(() => searchParams.get('q') ?? '');
 
   const updateParams = useCallback(
@@ -190,6 +191,8 @@ function NotificationsContent() {
   const filtered = notifications.filter((n: any) => {
     if (priorityFilter !== 'all' && n.priority !== priorityFilter) return false;
     if (typeFilter !== 'all' && n.type !== typeFilter) return false;
+    if (readFilter === 'unread' && n.read) return false;
+    if (readFilter === 'read' && !n.read) return false;
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       const haystack = [
@@ -243,6 +246,22 @@ function NotificationsContent() {
           />
         </div>
         <Select
+          value={readFilter}
+          onValueChange={(v) => {
+            setReadFilter(v);
+            updateParams({ read: v });
+          }}
+        >
+          <SelectTrigger className="w-36 h-9 text-sm">
+            <SelectValue placeholder="Read status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All messages</SelectItem>
+            <SelectItem value="unread">Unread only</SelectItem>
+            <SelectItem value="read">Read only</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select
           value={priorityFilter}
           onValueChange={(v) => {
             setPriorityFilter(v);
@@ -278,8 +297,19 @@ function NotificationsContent() {
             ))}
           </SelectContent>
         </Select>
-        {(priorityFilter !== 'all' || typeFilter !== 'all' || search.trim()) && (
-          <Button variant="ghost" size="sm" className="h-9 text-xs" onClick={() => { setPriorityFilter('all'); setTypeFilter('all'); setSearch(''); updateParams({ priority: 'all', type: 'all', q: '' }); }}>
+        {(priorityFilter !== 'all' || typeFilter !== 'all' || readFilter !== 'all' || search.trim()) && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-9 text-xs"
+            onClick={() => {
+              setPriorityFilter('all');
+              setTypeFilter('all');
+              setReadFilter('all');
+              setSearch('');
+              updateParams({ priority: 'all', type: 'all', read: 'all', q: '' });
+            }}
+          >
             Clear filters
           </Button>
         )}

@@ -23,6 +23,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
 import { Progress } from '@/components/ui/progress';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -2712,6 +2713,21 @@ export default function TaskDetailPage() {
                     </Command>
                   </PopoverContent>
                 </Popover>
+              </div>
+
+              {/* Private */}
+              <div className="flex items-start justify-between gap-3 rounded-lg border border-border/60 p-3">
+                <div className="min-w-0">
+                  <label className="text-xs font-medium">Private task</label>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    Only the reporter, assignee and super admins can see or open this task.
+                  </p>
+                </div>
+                <Switch
+                  checked={task.is_private}
+                  onCheckedChange={(value) => updateTask({ is_private: value })}
+                  disabled={!canEdit}
+                />
               </div>
 
               {/* Workstream */}

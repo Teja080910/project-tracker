@@ -272,6 +272,7 @@ export interface Task {
   type: TaskType;
   status: TaskStatus;
   priority: TaskPriority;
+  is_private: boolean;
   assignee_id: string | null;
   reporter_id: string;
   approval_status: 'pending' | 'approved' | 'rejected';
