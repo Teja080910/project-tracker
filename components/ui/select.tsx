@@ -117,8 +117,17 @@ const SelectContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Content>
 >(({ className, children, position = 'popper', ...props }, ref) => {
   const [search, setSearch] = React.useState('');
+  const searchRef = React.useRef<HTMLInputElement>(null);
   const query = search.trim().toLowerCase();
   const filtered = query ? filterSelectChildren(children, query) : null;
+
+  // Radix can move focus to an item when the filtered rows update. Keep the
+  // caret in the search box while the user is typing.
+  React.useEffect(() => {
+    if (!search) return;
+    const timer = window.setTimeout(() => searchRef.current?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   return (
     <SelectPrimitive.Portal>
@@ -137,6 +146,7 @@ const SelectContent = React.forwardRef<
           <div className="relative">
             <Search className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-muted-foreground" />
             <input
+              ref={searchRef}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               onKeyDown={(event) => event.stopPropagation()}
