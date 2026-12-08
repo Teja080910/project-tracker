@@ -200,7 +200,7 @@ export function Topbar() {
   };
 
   return (
-    <header className="flex items-center gap-3 h-14 px-4 border-b border-border bg-card/80 backdrop-blur-md sticky top-0 z-30 shadow-xs">
+    <header className="flex min-h-14 items-center gap-3 border-b border-border bg-card/80 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-md sticky top-0 z-30 shadow-xs">
       {/* Mobile menu */}
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetTrigger asChild>

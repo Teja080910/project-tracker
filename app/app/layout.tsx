@@ -85,7 +85,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Topbar />
-        <main className="flex-1 overflow-y-auto overflow-x-hidden dashboard-bg">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden dashboard-bg pb-[env(safe-area-inset-bottom)]">
           <div
             className={cn(
               'mx-auto w-full min-w-0 px-4 md:px-6 py-6 animate-fade-in',
