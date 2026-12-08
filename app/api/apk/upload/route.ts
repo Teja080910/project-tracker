@@ -114,10 +114,13 @@ export async function POST(req: NextRequest) {
   }
 
   const publicUrl = `${FILES_ROOT}/pt-apks/${presign.body.objectKey.split('/').map(encodeURIComponent).join('/')}`;
+  const forwardedHost = req.headers.get('x-forwarded-host') ?? req.headers.get('host');
+  const forwardedProto = req.headers.get('x-forwarded-proto') ?? 'https';
+  const requestOrigin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : req.nextUrl.origin;
   return NextResponse.json({
     apk: registered.body,
     url: publicUrl,
-    shareUrl: `${APP_URL || req.nextUrl.origin}/apk/${project.slug}/${registered.body.number}/${encodeURIComponent(file.name)}`,
+    shareUrl: `${APP_URL || requestOrigin}/apk/${project.slug}/${registered.body.number}/${encodeURIComponent(file.name)}`,
     message: 'APK uploaded successfully',
   });
 }
