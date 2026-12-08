@@ -36,3 +36,15 @@ yarn-error.log*
 next-env.d.ts
 
 config.toml
+
+# android / TWA build output and signing material
+/android/keystore/
+*.keystore
+*.jks
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/.idea/
+/android/local.properties
+/android/app-release-*
+/android/*.idsig

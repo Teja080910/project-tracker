@@ -13,8 +13,17 @@ export const metadata: Metadata = {
   title: `${APP_NAME} — Project & Issue Management`,
   description: 'A lightweight project management system for software teams.',
   metadataBase: APP_URL ? new URL(APP_URL) : undefined,
+  manifest: '/manifest.webmanifest',
+  themeColor: '#0b1020',
+  viewport: 'width=device-width, initial-scale=1, viewport-fit=cover',
+  appleWebApp: {
+    capable: true,
+    title: APP_NAME,
+    statusBarStyle: 'black-translucent',
+  },
   icons: {
     icon: APP_LOGO_URL ? [{ url: APP_LOGO_URL }] : undefined,
+    apple: '/icons/icon-192.png',
   },
 };
 
