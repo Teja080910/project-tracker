@@ -58,7 +58,7 @@ import {
   TASK_TYPES,
   TASK_PRIORITIES,
 } from '@/lib/constants';
-import { formatDate, cn } from '@/lib/utils';
+import { formatDate, cn, userLabel } from '@/lib/utils';
 import { toast } from 'sonner';
 import type { Version, Task, Project, Profile, TaskStatus } from '@/lib/types';
 
@@ -1117,7 +1117,7 @@ function VersionDetailContent() {
             <SelectItem value="all">All Assignees</SelectItem>
             <SelectItem value="unassigned">Unassigned</SelectItem>
             {assignees.map((m: any) => (
-              <SelectItem key={m.id} value={m.email}>{m.full_name ?? m.email}</SelectItem>
+              <SelectItem key={m.id} value={m.email}>{userLabel(m)}</SelectItem>
             ))}
           </SelectContent>
         </Select>

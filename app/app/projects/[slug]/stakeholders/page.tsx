@@ -44,7 +44,7 @@ import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
 import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
 import { getStakeholderRoleLabel } from '@/lib/constants';
-import { formatDate } from '@/lib/utils';
+import { formatDate, userLabel } from '@/lib/utils';
 import { toast } from 'sonner';
 import type { Profile, Project, ProjectStakeholder } from '@/lib/types';
 
@@ -364,7 +364,7 @@ export default function StakeholdersPage() {
                 <SelectContent>
                   <SelectItem value="none">No linked user</SelectItem>
                   {profiles.map((person) => (
-                    <SelectItem key={person.id} value={person.id}>{person.full_name ?? person.email}</SelectItem>
+                    <SelectItem key={person.id} value={person.id}>{userLabel(person)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>

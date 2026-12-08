@@ -53,7 +53,7 @@ import {
   getTaskStatusLabelForWorkstream,
   getTaskStatusesForWorkstream,
 } from '@/lib/constants';
-import { formatDate } from '@/lib/utils';
+import { formatDate, userLabel } from '@/lib/utils';
 import { toast } from 'sonner';
 import type { Milestone, Profile, Project, Task, Workstream } from '@/lib/types';
 
@@ -434,7 +434,7 @@ export default function MilestoneDetailPage() {
             <MultiSelect
               options={assigneeOptions.map((person) => ({
                 value: person.id,
-                label: person.full_name ?? person.email,
+                label: userLabel(person),
               }))}
               selected={assigneeFilters}
               onChange={setAssigneeFilters}
@@ -594,7 +594,7 @@ export default function MilestoneDetailPage() {
                   <SelectContent>
                     <SelectItem value="none">Unassigned</SelectItem>
                     {members.map((person) => (
-                      <SelectItem key={person.id} value={person.id}>{person.full_name ?? person.email}</SelectItem>
+                      <SelectItem key={person.id} value={person.id}>{userLabel(person)}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>

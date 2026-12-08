@@ -45,3 +45,10 @@ export function truncate(str: string, max: number) {
   if (str.length <= max) return str;
   return str.slice(0, max) + '...';
 }
+
+export function userLabel(person: { full_name?: string | null; email?: string | null }) {
+  const name = person.full_name?.trim();
+  const email = person.email?.trim();
+  if (name && email) return `${name} · ${email}`;
+  return name || email || 'User';
+}

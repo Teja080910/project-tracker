@@ -89,7 +89,7 @@ import {
   getTaskStatusLabelForWorkstream,
   getTaskStatusesForWorkstream,
 } from '@/lib/constants';
-import { formatDate, formatRelativeTime, cn } from '@/lib/utils';
+import { formatDate, formatRelativeTime, cn, userLabel } from '@/lib/utils';
 import { toast } from 'sonner';
 import type { Task, Comment, CommentReaction, ActivityLog, Milestone, Profile, Project, TaskTestCase, Workstream } from '@/lib/types';
 
@@ -2356,7 +2356,7 @@ export default function TaskDetailPage() {
                     <MultiSelect
                       options={subtaskAssigneeOptions.map((person) => ({
                         value: person.id,
-                        label: person.full_name ?? person.email,
+                        label: userLabel(person),
                       }))}
                       selected={subtaskAssigneeFilters}
                       onChange={setSubtaskAssigneeFilters}
@@ -3047,7 +3047,7 @@ export default function TaskDetailPage() {
                     <SelectItem value="none">Unassigned</SelectItem>
                     {members.map((member) => (
                       <SelectItem key={member.id} value={member.id}>
-                        {member.full_name ?? member.email}
+                        {userLabel(member)}
                       </SelectItem>
                     ))}
                   </SelectContent>

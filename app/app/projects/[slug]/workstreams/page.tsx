@@ -61,7 +61,7 @@ import {
   loadTrackerConfig,
   type TrackerConfig,
 } from '@/lib/constants';
-import { cn, formatDate } from '@/lib/utils';
+import { cn, formatDate, userLabel } from '@/lib/utils';
 import { toast } from 'sonner';
 import type { Profile, Project, Workstream } from '@/lib/types';
 
@@ -99,6 +99,8 @@ export default function WorkstreamsPage() {
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editOwner, setEditOwner] = useState('none');
+  const [editKind, setEditKind] = useState('general');
+  const [editPreset, setEditPreset] = useState('custom');
   const [editSaving, setEditSaving] = useState(false);
 
   const [archiveTarget, setArchiveTarget] = useState<Workstream | null>(null);
@@ -215,11 +217,22 @@ export default function WorkstreamsPage() {
     }
   };
 
+  const applyEditPreset = (value: string) => {
+    setEditPreset(value);
+    const preset = WORKSTREAM_PRESETS.find((item) => item.value === value);
+    if (preset) setEditKind(preset.kind);
+  };
+
   const openEdit = (stream: Workstream) => {
     setEditTarget(stream);
     setEditName(stream.name);
     setEditDescription(stream.description ?? '');
     setEditOwner(stream.owner_id ?? 'none');
+    setEditKind(stream.kind_key);
+    const preset = WORKSTREAM_PRESETS.find(
+      (item) => item.name.toLowerCase() === stream.name.trim().toLowerCase()
+    );
+    setEditPreset(preset?.value ?? 'custom');
   };
 
   const saveWorkstreamEdit = async () => {
@@ -234,6 +247,7 @@ export default function WorkstreamsPage() {
         name: editName.trim(),
         description: editDescription.trim() || null,
         owner_id: editOwner === 'none' ? null : editOwner,
+        kind_key: editKind,
       })
       .eq('id', editTarget.id);
     setEditSaving(false);
@@ -309,7 +323,7 @@ export default function WorkstreamsPage() {
   }));
   const ownerOptions = profiles
     .filter((person) => workstreams.some((stream) => stream.owner_id === person.id))
-    .map((person) => ({ value: person.id, label: person.full_name ?? person.email }));
+    .map((person) => ({ value: person.id, label: userLabel(person) }));
 
   const filtered = workstreams.filter((stream) => {
     const matchesSearch = `${stream.name} ${getWorkstreamKindLabel(stream.kind_key)}`
@@ -488,6 +502,21 @@ export default function WorkstreamsPage() {
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="space-y-2">
+              <Label>Workstream</Label>
+              <Select value={editPreset} onValueChange={applyEditPreset}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="custom">Custom workstream</SelectItem>
+                  {WORKSTREAM_PRESETS.map((preset) => (
+                    <SelectItem key={preset.value} value={preset.value}>{preset.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                Selecting a standard workstream changes its kind and workflow; the name stays as entered.
+              </p>
+            </div>
+            <div className="space-y-2">
               <Label htmlFor="edit-ws-name">Name *</Label>
               <Input
                 id="edit-ws-name"
@@ -512,7 +541,7 @@ export default function WorkstreamsPage() {
                   <SelectContent>
                     <SelectItem value="none">Unassigned</SelectItem>
                     {profiles.map((person) => (
-                      <SelectItem key={person.id} value={person.id}>{person.full_name ?? person.email}</SelectItem>
+                      <SelectItem key={person.id} value={person.id}>{userLabel(person)}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -575,7 +604,7 @@ export default function WorkstreamsPage() {
                 <SelectContent>
                   <SelectItem value="none">Unassigned</SelectItem>
                   {profiles.map((person) => (
-                    <SelectItem key={person.id} value={person.id}>{person.full_name ?? person.email}</SelectItem>
+                    <SelectItem key={person.id} value={person.id}>{userLabel(person)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>

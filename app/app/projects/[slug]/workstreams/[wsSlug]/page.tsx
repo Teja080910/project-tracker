@@ -63,7 +63,7 @@ import {
   getWorkstreamStatuses,
   getWorkstreamStatusMeta,
 } from '@/lib/constants';
-import { cn, formatDate } from '@/lib/utils';
+import { cn, formatDate, userLabel } from '@/lib/utils';
 import { toast } from 'sonner';
 import type {
   Milestone,
@@ -809,7 +809,7 @@ export default function WorkstreamDetailPage() {
                   {profiles
                     .filter((person) => !members.some((member) => member.user_id === person.id))
                     .map((person) => (
-                      <SelectItem key={person.id} value={person.id}>{person.full_name ?? person.email}</SelectItem>
+                      <SelectItem key={person.id} value={person.id}>{userLabel(person)}</SelectItem>
                     ))}
                 </SelectContent>
               </Select>
