@@ -52,20 +52,15 @@ jobs:
             --exclude 'node_modules' \
             --exclude '.next' \
             --exclude '.env*' \
+            --exclude 'android' \
             --exclude '*.log' \
             --exclude '*.tsbuildinfo' \
             ./ "${{ secrets.TRACKER_USER }}@${{ secrets.TRACKER_HOST }}:/opt/aso/project-tracker/"
 
-      - name: Sync prebuilt Next.js output
-        run: |
-          rsync -az --delete -e "ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes" \
-            --exclude 'cache' \
-            .next/ "${{ secrets.TRACKER_USER }}@${{ secrets.TRACKER_HOST }}:/opt/aso/project-tracker/.next/"
-
       - name: Restart
         run: |
           ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes "${{ secrets.TRACKER_USER }}@${{ secrets.TRACKER_HOST }}" \
-            "cd /opt/aso/server/deploy && ./scripts/render-env.sh && docker compose -f docker-compose.all.yml up -d --no-build web-project-tracker && docker compose -f docker-compose.all.yml restart web-project-tracker"
+            "cd /opt/aso/server/deploy && ./scripts/render-env.sh && docker compose -f docker-compose.all.yml up -d --build web-project-tracker"
 
       - name: Done
         run: echo "Deployed https://tracker.arkasodhara.tech"
