@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "apk:upload": "node scripts/upload-apk.mjs",
+    "apk:upload:dry": "node scripts/upload-apk.mjs --dry-run"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",

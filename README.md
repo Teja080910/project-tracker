@@ -76,6 +76,29 @@ Users page in the app.
 | `npm run start` | Start production server |
 | `npm run lint` | Run ESLint |
 | `npm run typecheck` | Run TypeScript checks |
+| `npm run apk:upload` | Upload `android/app-release-signed.apk` to the tracker |
+| `npm run apk:upload:dry` | Validate the APK upload without sending it |
+
+## Upload an APK build
+
+The Android app is built with Bubblewrap (see `android/`). Upload a build to the
+tracker's APK section with:
+
+```bash
+# Add to .env (or export):
+#   TRACKER_PAT=tf_...
+#   TRACKER_PROJECT_ID=5d631014-275a-4685-a5c7-08323cec330b
+#   TRACKER_API_URL=https://tracker.arkasodhara.tech
+
+npm run apk:upload
+# or a specific file / name
+node scripts/upload-apk.mjs --apk ./build/app-release.apk --name my-build.apk
+```
+
+The personal access token is created from your tracker profile. The script
+defaults to `android/app-release-signed.apk` and names the upload
+`arkasodhara-tracker-v<version>.apk` using `android/twa-manifest.json`. Use
+`--dry-run` to check the file and settings without uploading.
 
 ## Project Structure
 
