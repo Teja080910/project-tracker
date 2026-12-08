@@ -220,7 +220,10 @@ export default function WorkstreamsPage() {
   const applyEditPreset = (value: string) => {
     setEditPreset(value);
     const preset = WORKSTREAM_PRESETS.find((item) => item.value === value);
-    if (preset) setEditKind(preset.kind);
+    if (preset) {
+      setEditKind(preset.kind);
+      setEditName(preset.name);
+    }
   };
 
   const openEdit = (stream: Workstream) => {
@@ -513,7 +516,7 @@ export default function WorkstreamsPage() {
                 </SelectContent>
               </Select>
               <p className="text-[11px] text-muted-foreground">
-                Selecting a standard workstream changes its kind and workflow; the name stays as entered.
+                Selecting a standard workstream updates its name, kind and workflow. Choose Custom to rename it freely.
               </p>
             </div>
             <div className="space-y-2">

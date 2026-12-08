@@ -138,7 +138,7 @@ export const PROJECT_ROLES = [
 export const WORKSTREAM_PRESETS = [
   { value: 'product-design', label: 'Product & Design', name: 'Product & Design', kind: 'general' },
   { value: 'development', label: 'Development', name: 'Development', kind: 'development' },
-  { value: 'qa-testing', label: 'QA & Testing', name: 'QA & Testing', kind: 'development' },
+  { value: 'qa-testing', label: 'QA & Testing', name: 'QA & Testing', kind: 'qa' },
   { value: 'devops', label: 'DevOps & Infrastructure', name: 'DevOps & Infrastructure', kind: 'deployment' },
   { value: 'marketing', label: 'Marketing & Content', name: 'Marketing & Content', kind: 'marketing' },
   { value: 'sales', label: 'Sales & Partnerships', name: 'Sales & Partnerships', kind: 'marketing' },
@@ -156,7 +156,7 @@ export const WORKSTREAM_PRESETS = [
  */
 export function getWorkstreamRoles(kindKey?: string | null) {
   const allowed: string[] | null =
-    kindKey === 'development' || kindKey === 'deployment'
+    kindKey === 'development' || kindKey === 'deployment' || kindKey === 'qa'
       ? ['project_admin', 'developer', 'tester', 'viewer']
       : kindKey === 'marketing'
         ? ['project_admin', 'marketer', 'analyst', 'viewer']
@@ -183,6 +183,7 @@ export const WORKSTREAM_STATUSES = [
 export function getWorkstreamStatuses(kindKey?: string | null) {
   const keys: Record<string, string[]> = {
     development: ['planned', 'active', 'blocked', 'in_review', 'completed', 'cancelled'],
+    qa: ['planned', 'active', 'blocked', 'in_review', 'completed', 'cancelled'],
     deployment: ['planned', 'active', 'blocked', 'in_review', 'completed', 'cancelled'],
     marketing: ['planned', 'active', 'in_review', 'approved', 'completed', 'cancelled'],
     finance: ['planned', 'pending', 'approved', 'completed', 'cancelled'],
