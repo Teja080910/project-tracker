@@ -22,6 +22,7 @@ import {
   BookOpen,
   Lock,
   Send,
+  ListTodo,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -46,6 +47,7 @@ import {
   DialogClose,
 } from '@/components/ui/dialog';
 import { BackButton } from '@/components/shared/back-button';
+import { PriorityBadge, StatusBadge, TypeBadge } from '@/components/shared/badges';
 import { UserAvatar } from '@/components/shared/user-avatar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
@@ -64,7 +66,7 @@ import {
 } from '@/lib/constants';
 import { formatDate, formatRelativeTime, cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import type { Project, ProjectMember, Profile, ProjectApk, Team, Workstream } from '@/lib/types';
+import type { Project, ProjectMember, Profile, ProjectApk, Task, Team, Workstream } from '@/lib/types';
 
 export default function ProjectDetailPage() {
   const params = useParams();
@@ -75,6 +77,7 @@ export default function ProjectDetailPage() {
   const [project, setProject] = useState<Project | null>(null);
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
+  const [outsideTasks, setOutsideTasks] = useState<Task[]>([]);
   const [workstreamOwners, setWorkstreamOwners] = useState<Record<string, Profile>>({});
   const [kindLabel, setKindLabel] = useState('');
   const [allProfiles, setAllProfiles] = useState<Profile[]>([]);
@@ -132,7 +135,7 @@ export default function ProjectDetailPage() {
     }
     const pid = projectRow.id;
 
-    const [membersRes, workstreamsRes, teamAccess, teamRes] = await Promise.all([
+    const [membersRes, workstreamsRes, teamAccess, teamRes, outsideTasksRes] = await Promise.all([
       platform
         .from('project_members')
         .select('*, profile:profiles(*)')
@@ -143,10 +146,20 @@ export default function ProjectDetailPage() {
       isGlobalAdmin(profile)
         ? platform.from('teams').select('*').order('name', { ascending: true })
         : Promise.resolve({ data: [] as Team[] }),
+      platform
+        .from('tasks')
+        .select('*, assignee:profiles!assignee_id(*)')
+        .eq('project_id', pid)
+        .is('workstream_id', null)
+        .is('deleted_at', null)
+        .is('archived_at', null)
+        .order('updated_at', { ascending: false })
+        .limit(50),
     ]);
 
     const visibleStreams = ((workstreamsRes.data as Workstream[]) ?? []).filter((stream) => !stream.archived_at);
     setWorkstreams(visibleStreams);
+    setOutsideTasks((outsideTasksRes.data as Task[]) ?? []);
     const ownerIds = [...new Set(visibleStreams.map((stream) => stream.owner_id).filter(Boolean))] as string[];
     if (ownerIds.length) {
       const { data: ownerData } = await platform.from('profiles').select('*').in('id', ownerIds);
@@ -909,6 +922,38 @@ export default function ProjectDetailPage() {
           </div>
         )}
       </div>
+
+      {outsideTasks.length > 0 && (
+        <div className="space-y-3 animate-fade-in-up stagger-1">
+          <h3 className="flex items-center gap-2 text-sm font-medium">
+            <ListTodo className="h-4 w-4" />
+            Tasks outside workstreams ({outsideTasks.length})
+          </h3>
+          <Card>
+            <CardContent className="space-y-1 pt-4">
+              <p className="pb-1 text-xs text-muted-foreground">
+                These tasks are not in a workstream yet. Open one to move it into a workstream and milestone.
+              </p>
+              {outsideTasks.map((task) => (
+                <Link
+                  key={task.id}
+                  href={`/app/tasks/${task.number}`}
+                  className="flex flex-wrap items-center gap-2 rounded-lg border border-transparent px-3 py-2.5 transition-all duration-200 hover:border-border hover:bg-secondary/50 hover:shadow-soft sm:gap-3 sm:py-2"
+                >
+                  <TypeBadge type={task.type} />
+                  <span className="shrink-0 text-xs text-muted-foreground">#{task.number}</span>
+                  <span className="order-first basis-full truncate text-sm sm:order-none sm:flex-1 sm:basis-auto">
+                    {task.title}
+                  </span>
+                  <PriorityBadge priority={task.priority} />
+                  {task.assignee && <UserAvatar profile={task.assignee} className="hidden h-6 w-6 sm:block" />}
+                  <StatusBadge status={task.status} />
+                </Link>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {/* Members */}
       <div className="space-y-4 animate-fade-in-up stagger-1">
