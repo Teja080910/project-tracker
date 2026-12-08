@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import webpush from 'web-push';
+import { getFirebaseMessaging } from '@/lib/firebase-admin';
 
 const API_URL = process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? 'http://127.0.0.1:4105';
 const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? '';
@@ -65,13 +66,25 @@ export async function POST(req: NextRequest) {
 
     let sent = 0;
     let failed = 0;
+    const fcm = getFirebaseMessaging();
     await Promise.all(
       (subscriptions.body.subscriptions ?? []).map(async (subscription) => {
         try {
-          await webpush.sendNotification(
-            { endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } },
-            payload,
-          );
+          if (subscription.endpoint.startsWith('fcm:')) {
+            const token = subscription.endpoint.slice(4);
+            if (!fcm || !token) throw new Error('FCM is not configured');
+            await fcm.send({
+              token,
+              notification: { title, body: body ?? '' },
+              data: { link: link ?? '/app', title, body: body ?? '' },
+              android: { priority: 'high' },
+            });
+          } else {
+            await webpush.sendNotification(
+              { endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } },
+              payload,
+            );
+          }
           sent += 1;
         } catch {
           failed += 1;

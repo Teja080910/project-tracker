@@ -5,6 +5,9 @@ const nextConfig = {
     ignoreDuringBuilds: true,
   },
   images: { unoptimized: true },
+  experimental: {
+    serverComponentsExternalPackages: ['firebase-admin'],
+  },
   async rewrites() {
     // The Android TWA verifier requests /.well-known/assetlinks.json.
     // Keep the file in the app router and rewrite the dotted path to it.

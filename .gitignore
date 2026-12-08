@@ -38,6 +38,8 @@ next-env.d.ts
 config.toml
 
 # android / TWA build output and signing material
+/android/app/google-services.json
+/.secrets/
 /android/keystore/
 /android/.gradle/
 /android/build/

@@ -7,6 +7,7 @@ import { Sidebar } from '@/components/shared/sidebar';
 import { Topbar } from '@/components/shared/topbar';
 import { GithubIdPrompt } from '@/components/shared/github-id-prompt';
 import { PushPrompt } from '@/components/shared/push-prompt';
+import { NativePush } from '@/components/shared/native-push';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { APP_NAME } from '@/lib/app-config';
@@ -95,6 +96,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             )}
           >
             <PushPrompt />
+            <NativePush />
             {children}
           </div>
         </main>
