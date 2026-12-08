@@ -33,12 +33,8 @@ const navItems = [
 
 export function Sidebar() {
   const pathname = usePathname();
-  const { profile, teamAdmin } = useAuth();
-  const isAdmin =
-    profile?.role === 'super_admin' ||
-    profile?.role === 'admin' ||
-    profile?.role === 'project_admin' ||
-    teamAdmin;
+  const { profile } = useAuth();
+  const isAdmin = profile?.role === 'super_admin' || profile?.role === 'admin';
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {

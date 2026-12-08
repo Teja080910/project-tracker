@@ -37,7 +37,7 @@ import Link from 'next/link';
 import type { Profile } from '@/lib/types';
 
 export default function UsersPage() {
-  const { profile, user, teamAdmin } = useAuth();
+  const { profile, user } = useAuth();
   const [users, setUsers] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useUrlString('q');
@@ -52,55 +52,18 @@ export default function UsersPage() {
 
   const isSuperAdmin = profile?.role === 'super_admin';
   const globalAdmin = isGlobalAdmin(profile);
-  const canManageUsers = globalAdmin || profile?.role === 'project_admin' || teamAdmin;
+  const canManageUsers = globalAdmin;
 
   const fetchUsers = useCallback(async () => {
-    if (globalAdmin) {
-      const { data } = await platform.from('profiles').select('*').order('created_at', { ascending: false });
-      setUsers((data as Profile[]) ?? []);
-    } else {
-      const [projectMemberships, teamMemberships] = await Promise.all([
-        platform.from('project_members').select('project_id').eq('user_id', user?.id ?? ''),
-        platform.from('team_members').select('team_id').eq('user_id', user?.id ?? ''),
-      ]);
-      const projectIds = projectMemberships.data?.map((m: any) => m.project_id) ?? [];
-      const teamIds = teamMemberships.data?.map((m: any) => m.team_id) ?? [];
-
-      const memberIds = new Set<string>();
-      if (projectIds.length > 0) {
-        const { data: memberRows } = await platform
-          .from('project_members')
-          .select('user_id')
-          .in('project_id', projectIds);
-        memberRows?.forEach((m: any) => memberIds.add(m.user_id));
-      }
-      if (teamIds.length > 0) {
-        const { data: memberRows } = await platform
-          .from('team_members')
-          .select('user_id')
-          .in('team_id', teamIds);
-        memberRows?.forEach((m: any) => memberIds.add(m.user_id));
-      }
-
-      const { data: createdUsers } = await platform
-        .from('profiles')
-        .select('id')
-        .eq('created_by', user?.id ?? '');
-      createdUsers?.forEach((u: any) => memberIds.add(u.id));
-
-      if (memberIds.size === 0) {
-        setUsers([]);
-      } else {
-        const { data } = await platform
-          .from('profiles')
-          .select('*')
-          .in('id', [...memberIds])
-          .order('created_at', { ascending: false });
-        setUsers((data as Profile[]) ?? []);
-      }
+    if (!globalAdmin) {
+      setUsers([]);
+      setLoading(false);
+      return;
     }
+    const { data } = await platform.from('profiles').select('*').order('created_at', { ascending: false });
+    setUsers((data as Profile[]) ?? []);
     setLoading(false);
-  }, [globalAdmin, user]);
+  }, [globalAdmin]);
 
   useEffect(() => {
     fetchUsers();
