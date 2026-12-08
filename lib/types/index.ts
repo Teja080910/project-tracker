@@ -335,6 +335,7 @@ export interface CommentReaction {
   user_id: string;
   emoji: string;
   created_at: string;
+  profile?: Profile;
 }
 
 export interface ProjectDoc {

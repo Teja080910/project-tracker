@@ -47,6 +47,7 @@ import {
 } from '@/components/ui/dialog';
 import {
   Popover,
+  PopoverAnchor,
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover';
@@ -98,6 +99,8 @@ import { toast } from 'sonner';
 import type { Task, Comment, CommentReaction, ActivityLog, Milestone, Profile, Project, TaskTestCase, Workstream } from '@/lib/types';
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '🎉', '👀', '🙏'];
+const REACTION_LONG_PRESS_MS = 450;
+const LONG_PRESS_MOVE_TOLERANCE = 10;
 const SUBTASK_PAGE_SIZE = 5;
 const SUBTASK_DONE_STATUSES = new Set(['released']);
 
@@ -118,6 +121,13 @@ export default function TaskDetailPage() {
   const [comments, setComments] = useState<Comment[]>([]);
   const [reactions, setReactions] = useState<CommentReaction[]>([]);
   const [reactionPickerFor, setReactionPickerFor] = useState<string | null>(null);
+  const [reactionDetailsFor, setReactionDetailsFor] = useState<{
+    commentId: string;
+    emoji: string;
+  } | null>(null);
+  const reactionLongPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reactionLongPressStart = useRef<{ x: number; y: number } | null>(null);
+  const reactionLongPressTriggered = useRef(false);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
   const [members, setMembers] = useState<Profile[]>([]);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
@@ -329,7 +339,7 @@ export default function TaskDetailPage() {
     if (commentIds.length > 0) {
       const { data: reactionRows } = await platform
         .from('comment_reactions')
-        .select('*')
+        .select('*, profile:profiles(*)')
         .in('comment_id', commentIds);
       setReactions((reactionRows as CommentReaction[]) ?? []);
     } else {
@@ -383,9 +393,25 @@ export default function TaskDetailPage() {
           });
         }
       )
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'comment_reactions' }, (payload) => {
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'comment_reactions' }, async (payload) => {
         const r = payload.new as unknown as CommentReaction;
-        setReactions((prev) => (prev.some((x: any) => x.id === r.id) ? prev : [...prev, r]));
+        if (!r?.id) return;
+        const { data: profileData } = await platform
+          .from('profiles')
+          .select('*')
+          .eq('id', r.user_id)
+          .maybeSingle();
+        const reaction: CommentReaction = {
+          ...r,
+          profile: (profileData as Profile | null) ?? undefined,
+        };
+        setReactions((prev) => {
+          const existing = prev.find((x: any) => x.id === reaction.id);
+          if (existing) {
+            return prev.map((x: any) => (x.id === reaction.id ? { ...x, profile: reaction.profile } : x));
+          }
+          return [...prev, reaction];
+        });
       })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'comment_reactions' }, (payload) => {
         const old = payload.old as { id?: string };
@@ -642,8 +668,59 @@ export default function TaskDetailPage() {
       toast.error(error.message);
       return;
     }
-    const created = data as CommentReaction;
+    const created: CommentReaction = {
+      ...(data as CommentReaction),
+      profile: profile ?? undefined,
+    };
     setReactions((prev) => (prev.some((r: any) => r.id === created.id) ? prev : [...prev, created]));
+  };
+
+  const clearReactionLongPress = useCallback(() => {
+    if (reactionLongPressTimer.current) {
+      clearTimeout(reactionLongPressTimer.current);
+      reactionLongPressTimer.current = null;
+    }
+    reactionLongPressStart.current = null;
+  }, []);
+
+  useEffect(() => clearReactionLongPress, [clearReactionLongPress]);
+
+  const startReactionLongPress = (commentId: string, emoji: string) => (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    clearReactionLongPress();
+    reactionLongPressTriggered.current = false;
+    reactionLongPressStart.current = { x: event.clientX, y: event.clientY };
+    reactionLongPressTimer.current = setTimeout(() => {
+      reactionLongPressTimer.current = null;
+      reactionLongPressStart.current = null;
+      reactionLongPressTriggered.current = true;
+      setReactionPickerFor(null);
+      setReactionDetailsFor({ commentId, emoji });
+    }, REACTION_LONG_PRESS_MS);
+  };
+
+  const moveReactionLongPress = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const start = reactionLongPressStart.current;
+    if (!start) return;
+    if (
+      Math.abs(event.clientX - start.x) > LONG_PRESS_MOVE_TOLERANCE ||
+      Math.abs(event.clientY - start.y) > LONG_PRESS_MOVE_TOLERANCE
+    ) {
+      clearReactionLongPress();
+    }
+  };
+
+  const handleReactionClick = (commentId: string, emoji: string) => {
+    if (reactionLongPressTriggered.current) {
+      reactionLongPressTriggered.current = false;
+      return;
+    }
+    if (reactionDetailsFor?.commentId === commentId && reactionDetailsFor.emoji === emoji) {
+      setReactionDetailsFor(null);
+      return;
+    }
+    setReactionDetailsFor(null);
+    void toggleReaction(commentId, emoji);
   };
 
   const messagePreview = (comment: Comment) => {
@@ -1545,6 +1622,13 @@ export default function TaskDetailPage() {
   // --- Threads -------------------------------------------------------------
   const commentsById = new Map(comments.map((c) => [c.id, c]));
 
+  const profilesById = new Map<string, Profile>();
+  for (const member of members) profilesById.set(member.id, member);
+  for (const comment of comments) {
+    if (comment.profile) profilesById.set(comment.user_id, comment.profile);
+  }
+  if (profile) profilesById.set(profile.id, profile);
+
   // Flatten nested replies under their thread root.
   const rootIdFor = (comment: Comment) => {
     let current = comment;
@@ -1736,9 +1820,13 @@ export default function TaskDetailPage() {
                     const isEditingThis = editingCommentId === comment.id;
                     const groupedReactions = reactions
                       .filter((r: any) => r.comment_id === comment.id)
-                      .reduce<Record<string, { count: number; mine: boolean }>>((acc, r) => {
-                        const prev = acc[r.emoji] ?? { count: 0, mine: false };
-                        acc[r.emoji] = { count: prev.count + 1, mine: prev.mine || r.user_id === user?.id };
+                      .reduce<Record<string, { count: number; mine: boolean; reactors: CommentReaction[] }>>((acc, r) => {
+                        const prev = acc[r.emoji] ?? { count: 0, mine: false, reactors: [] };
+                        acc[r.emoji] = {
+                          count: prev.count + 1,
+                          mine: prev.mine || r.user_id === user?.id,
+                          reactors: [...prev.reactors, r],
+                        };
                         return acc;
                       }, {});
                     const hasMultipleAttachments = commentAttachments.length > 1;
@@ -1908,21 +1996,84 @@ export default function TaskDetailPage() {
                           {!isEditingThis && (
                             <div className={`flex flex-wrap items-center gap-1 mt-1 ${isMine ? 'justify-end' : ''}`}>
                               {Object.entries(groupedReactions).map(([emoji, info]) => (
-                                <button
+                                <Popover
                                   key={emoji}
-                                  type="button"
-                                  onClick={() => toggleReaction(comment.id, emoji)}
-                                  className={cn(
-                                    'flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition-colors',
-                                    info.mine
-                                      ? 'border-primary/40 bg-primary/10'
-                                      : 'border-border/60 bg-secondary/40 hover:bg-secondary/70'
-                                  )}
-                                  title={info.mine ? 'Remove your reaction' : 'Add reaction'}
+                                  open={
+                                    reactionDetailsFor?.commentId === comment.id &&
+                                    reactionDetailsFor.emoji === emoji
+                                  }
+                                  onOpenChange={(open) => {
+                                    if (!open) {
+                                      setReactionDetailsFor((current) =>
+                                        current?.commentId === comment.id && current.emoji === emoji
+                                          ? null
+                                          : current
+                                      );
+                                    }
+                                  }}
                                 >
-                                  <span className="text-sm leading-none">{emoji}</span>
-                                  <span className="text-[10px] font-semibold text-muted-foreground">{info.count}</span>
-                                </button>
+                                  <PopoverAnchor asChild>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleReactionClick(comment.id, emoji)}
+                                      onPointerDown={startReactionLongPress(comment.id, emoji)}
+                                      onPointerMove={moveReactionLongPress}
+                                      onPointerUp={clearReactionLongPress}
+                                      onPointerCancel={clearReactionLongPress}
+                                      onPointerLeave={clearReactionLongPress}
+                                      onContextMenu={(e) => e.preventDefault()}
+                                      onKeyDown={() => {
+                                        reactionLongPressTriggered.current = false;
+                                      }}
+                                      className={cn(
+                                        'flex select-none items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition-colors',
+                                        info.mine
+                                          ? 'border-primary/40 bg-primary/10'
+                                          : 'border-border/60 bg-secondary/40 hover:bg-secondary/70'
+                                      )}
+                                      title={
+                                        info.mine
+                                          ? 'Remove your reaction · long press to see who reacted'
+                                          : 'Add reaction · long press to see who reacted'
+                                      }
+                                    >
+                                      <span className="text-sm leading-none">{emoji}</span>
+                                      <span className="text-[10px] font-semibold text-muted-foreground">{info.count}</span>
+                                    </button>
+                                  </PopoverAnchor>
+                                  <PopoverContent
+                                    align={isMine ? 'end' : 'start'}
+                                    side="top"
+                                    className="w-60 overflow-hidden p-0"
+                                  >
+                                    <div className="flex items-center gap-2 border-b border-border/60 px-3 py-2">
+                                      <span className="text-base leading-none">{emoji}</span>
+                                      <span className="text-xs font-semibold">
+                                        {info.count} {info.count === 1 ? 'reaction' : 'reactions'}
+                                      </span>
+                                    </div>
+                                    <div className="max-h-56 overflow-y-auto p-1">
+                                      {info.reactors.map((reaction) => {
+                                        const reactor = reaction.profile ?? profilesById.get(reaction.user_id);
+                                        const isMe = reaction.user_id === user?.id;
+                                        return (
+                                          <div
+                                            key={reaction.id}
+                                            className="flex items-center gap-2 rounded-md px-2 py-1.5"
+                                          >
+                                            <UserAvatar profile={reactor} className="h-6 w-6 shrink-0" />
+                                            <span className="min-w-0 flex-1 truncate text-sm">
+                                              {reactor?.full_name ?? reactor?.email ?? 'Unknown user'}
+                                            </span>
+                                            {isMe && (
+                                              <span className="text-[10px] font-medium text-muted-foreground">You</span>
+                                            )}
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </PopoverContent>
+                                </Popover>
                               ))}
                               <Popover
                                 open={reactionPickerFor === comment.id}
