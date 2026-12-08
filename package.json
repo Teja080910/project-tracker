@@ -9,7 +9,10 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "apk:upload": "node scripts/upload-apk.mjs",
-    "apk:upload:dry": "node scripts/upload-apk.mjs --dry-run"
+    "apk:upload:dry": "node scripts/upload-apk.mjs --dry-run",
+    "mobile:sync": "cap sync android",
+    "mobile:apk": "cd android && ./gradlew assembleRelease",
+    "mobile:aab": "cd android && ./gradlew bundleRelease"
   },
   "dependencies": {
     "@capacitor/android": "^9.1.1",
