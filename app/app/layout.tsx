@@ -83,14 +83,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-screen overflow-hidden bg-background">
       <Sidebar />
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Topbar />
-        <main className="flex-1 overflow-y-auto dashboard-bg">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden dashboard-bg">
           <div
             className={cn(
-              'mx-auto px-4 md:px-6 py-6 animate-fade-in',
+              'mx-auto w-full min-w-0 px-4 md:px-6 py-6 animate-fade-in',
               isTaskDetail
-                ? 'w-full max-w-[1600px] xl:flex xl:h-full xl:min-h-0 xl:flex-col'
+                ? 'max-w-[1600px] xl:flex xl:h-full xl:min-h-0 xl:flex-col'
                 : 'container max-w-6xl'
             )}
           >

@@ -315,14 +315,14 @@ export default function TeamDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-3 animate-fade-in-up">
+      <div className="flex flex-wrap items-start gap-2 animate-fade-in-up sm:items-center sm:gap-3">
         <BackButton fallbackHref="/app/teams" />
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <UsersRound className="h-4 w-4" />
             </div>
-            <h1 className="text-2xl font-semibold tracking-tight">{team.name}</h1>
+            <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl">{team.name}</h1>
             {isOwner && <Badge variant="outline" className="text-[10px]">Owner</Badge>}
             {!isOwner && access?.roles.get(team.id) && (
               <Badge variant="outline" className="text-[10px]">
@@ -330,16 +330,16 @@ export default function TeamDetailPage() {
               </Badge>
             )}
           </div>
-          <p className="text-sm text-muted-foreground mt-1">
+          <p className="mt-1 text-sm text-muted-foreground">
             Created {formatDate(team.created_at)} · {members.length} members · {projects.length} projects
           </p>
         </div>
         {canManage && (
           <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
             <DialogTrigger asChild>
-              <Button variant="outline" size="sm">
-                <Settings className="h-4 w-4 mr-2" />
-                Settings
+              <Button variant="outline" size="sm" className="shrink-0 px-2.5 sm:px-3">
+                <Settings className="h-4 w-4 sm:mr-2" />
+                <span className="hidden sm:inline">Settings</span>
               </Button>
             </DialogTrigger>
             <DialogContent>

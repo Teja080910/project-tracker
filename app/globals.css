@@ -413,6 +413,15 @@
   overflow: hidden;
 }
 
+/* Hide scrollbars on horizontal tab strips */
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* Rich text / project docs content */
 .doc-content {
   line-height: 1.7;

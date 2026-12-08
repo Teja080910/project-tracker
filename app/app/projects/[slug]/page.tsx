@@ -585,13 +585,13 @@ export default function ProjectDetailPage() {
   if (!hasAccess) {
     return (
       <div className="space-y-6">
-        <div className="flex items-center gap-3 animate-fade-in-up">
+        <div className="flex flex-wrap items-start gap-2 animate-fade-in-up sm:items-center sm:gap-3">
           <BackButton fallbackHref={project.team?.slug ? `/app/teams/${project.team.slug}` : '/app/teams'} />
-          <div className="flex flex-1 items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <FolderKanban className="h-4.5 w-4.5" />
             </div>
-            <h1 className="text-2xl font-semibold tracking-tight">{project.name}</h1>
+            <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl">{project.name}</h1>
             <Badge variant="outline" className="text-xs">{statusMeta.label}</Badge>
           </div>
         </div>
@@ -630,14 +630,14 @@ export default function ProjectDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-3 animate-fade-in-up">
+      <div className="flex flex-wrap items-start gap-2 animate-fade-in-up sm:items-center sm:gap-3">
         <BackButton fallbackHref={project.team?.slug ? `/app/teams/${project.team.slug}` : '/app/teams'} />
-        <div className="flex-1">
-          <div className="flex items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <FolderKanban className="h-4.5 w-4.5" />
             </div>
-            <h1 className="text-2xl font-semibold tracking-tight">{project.name}</h1>
+            <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl">{project.name}</h1>
             <Badge
               variant="outline"
               className={`text-xs bg-${statusMeta.color}-500/10 text-${statusMeta.color}-600 dark:text-${statusMeta.color}-400 border-${statusMeta.color}-500/20`}
@@ -645,39 +645,40 @@ export default function ProjectDetailPage() {
               {statusMeta.label}
             </Badge>
             {project.kind_key && (
-              <Badge variant="outline" className="text-xs">{kindLabel || getProjectKindLabel(project.kind_key)}</Badge>
+              <Badge variant="outline" className="hidden text-xs sm:inline-flex">{kindLabel || getProjectKindLabel(project.kind_key)}</Badge>
             )}
             {project.team?.name && (
-              <Badge variant="secondary" className="text-xs">{project.team.name}</Badge>
+              <Badge variant="secondary" className="hidden text-xs sm:inline-flex">{project.team.name}</Badge>
             )}
           </div>
           {project.client_name && (
-            <p className="text-sm text-muted-foreground mt-1">Client: {project.client_name}</p>
+            <p className="mt-1 truncate text-sm text-muted-foreground">Client: {project.client_name}</p>
           )}
         </div>
-        <Button variant="outline" size="sm" asChild>
-          <Link href={`/app/projects/${projectSlug}/docs`}>
-            <BookOpen className="h-4 w-4 mr-2" />
-            Docs
-          </Link>
-        </Button>
-        {canManage && (
-          <Dialog open={settingsOpen} onOpenChange={(open) => {
-            setSettingsOpen(open);
-            if (open) {
-              setEditName(project.name);
-              setEditDescription(project.description ?? '');
-              setEditClientName(project.client_name ?? '');
-              setEditTeamId(project.team_id ?? '');
-              setEditKindKey(project.kind_key ?? 'software');
-            }
-          }}>
-            <DialogTrigger asChild>
-              <Button variant="outline" size="sm">
-                <Settings className="h-4 w-4 mr-2" />
-                Settings
-              </Button>
-            </DialogTrigger>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button variant="outline" size="sm" className="px-2.5 sm:px-3" asChild>
+            <Link href={`/app/projects/${projectSlug}/docs`}>
+              <BookOpen className="h-4 w-4 sm:mr-2" />
+              <span className="hidden sm:inline">Docs</span>
+            </Link>
+          </Button>
+          {canManage && (
+            <Dialog open={settingsOpen} onOpenChange={(open) => {
+              setSettingsOpen(open);
+              if (open) {
+                setEditName(project.name);
+                setEditDescription(project.description ?? '');
+                setEditClientName(project.client_name ?? '');
+                setEditTeamId(project.team_id ?? '');
+                setEditKindKey(project.kind_key ?? 'software');
+              }
+            }}>
+              <DialogTrigger asChild>
+                <Button variant="outline" size="sm" className="px-2.5 sm:px-3">
+                  <Settings className="h-4 w-4 sm:mr-2" />
+                  <span className="hidden sm:inline">Settings</span>
+                </Button>
+              </DialogTrigger>
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>Project Settings</DialogTitle>
@@ -772,6 +773,7 @@ export default function ProjectDetailPage() {
             </DialogContent>
           </Dialog>
         )}
+        </div>
       </div>
 
       {project.description && (

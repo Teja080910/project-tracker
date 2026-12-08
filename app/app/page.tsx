@@ -135,23 +135,23 @@ export default function DashboardPage() {
       </div>
 
       {/* Stat Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-4 lg:grid-cols-7">
         {statCards.map((card, i) => {
           const Icon = card.icon;
           return (
             <Card
               key={card.label}
-              className={`card-hover animate-fade-in-up stagger-${Math.min(i + 1, 7)} relative overflow-hidden group border-border/60`}
+              className={`card-hover animate-fade-in-up stagger-${Math.min(i + 1, 7)} relative min-w-0 overflow-hidden group border-border/60`}
             >
               <div className={`absolute inset-0 bg-gradient-to-br ${card.gradient} opacity-0 group-hover:opacity-100 transition-opacity duration-500`} />
-              <CardHeader className="flex flex-row items-center justify-between pb-2 pt-4 px-4 space-y-0">
-                <CardTitle className="text-xs font-medium text-muted-foreground group-hover:text-foreground/80 transition-colors">{card.label}</CardTitle>
-                <div className={`flex h-7 w-7 items-center justify-center rounded-lg ${card.iconBg} transition-all duration-200 group-hover:scale-110 group-hover:shadow-glow`}>
+              <CardHeader className="flex flex-row items-center justify-between gap-2 px-3 pb-2 pt-3 space-y-0 sm:px-4 sm:pt-4">
+                <CardTitle className="min-w-0 truncate text-[11px] font-medium text-muted-foreground group-hover:text-foreground/80 transition-colors sm:text-xs">{card.label}</CardTitle>
+                <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${card.iconBg} transition-all duration-200 group-hover:scale-110 group-hover:shadow-glow`}>
                   <Icon className="h-3.5 w-3.5" />
                 </div>
               </CardHeader>
-              <CardContent className="px-4 pb-4">
-                <div className="text-2xl font-bold tabular-nums tracking-tight">{card.value}</div>
+              <CardContent className="px-3 pb-3 sm:px-4 sm:pb-4">
+                <div className="text-xl font-bold tabular-nums tracking-tight sm:text-2xl">{card.value}</div>
               </CardContent>
             </Card>
           );
@@ -161,16 +161,16 @@ export default function DashboardPage() {
       {/* Task Lists */}
       <div className="grid md:grid-cols-2 gap-5">
         {/* My assigned tasks */}
-        <Card className="animate-fade-in-up stagger-5 border-border/60">
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
+        <Card className="animate-fade-in-up stagger-5 min-w-0 border-border/60">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
             <CardTitle className="text-base font-semibold flex items-center gap-2">
               <div className="flex h-6 w-6 items-center justify-center rounded-md bg-primary/10 text-primary">
                 <Activity className="h-3.5 w-3.5" />
               </div>
               My Assigned Tasks
             </CardTitle>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground tabular-nums">{myAssignedTasks.length} tasks</span>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="hidden text-xs text-muted-foreground tabular-nums sm:inline">{myAssignedTasks.length} tasks</span>
               <Button variant="ghost" size="sm" asChild className="h-8 gap-1">
                 <Link href="/app/teams">
                   View all
@@ -191,13 +191,13 @@ export default function DashboardPage() {
                 <Link
                   key={task.id}
                   href={`/app/tasks/${task.number}`}
-                  className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-accent/50 transition-all duration-200 group row-hover"
+                  className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-2.5 transition-all duration-200 hover:bg-accent/50 group row-hover sm:gap-3 sm:px-3"
                 >
-                  <TypeBadge type={task.type} />
-                  <span className="text-xs text-muted-foreground font-mono">#{task.number}</span>
-                  <span className="text-sm flex-1 truncate font-medium">{task.title}</span>
-                  <StatusBadge status={task.status} />
-                  <ArrowRight className="h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-all duration-200 group-hover:translate-x-0.5" />
+                  <TypeBadge type={task.type} className="hidden shrink-0 sm:inline-flex" />
+                  <span className="shrink-0 text-xs text-muted-foreground font-mono">#{task.number}</span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{task.title}</span>
+                  <span className="hidden shrink-0 sm:inline-flex"><StatusBadge status={task.status} /></span>
+                  <ArrowRight className="hidden h-3.5 w-3.5 shrink-0 text-muted-foreground opacity-0 transition-all duration-200 group-hover:translate-x-0.5 group-hover:opacity-100 sm:block" />
                 </Link>
               ))
             )}
@@ -205,16 +205,16 @@ export default function DashboardPage() {
         </Card>
 
         {/* Recently updated tasks */}
-        <Card className="animate-fade-in-up stagger-6 border-border/60">
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
+        <Card className="animate-fade-in-up stagger-6 min-w-0 border-border/60">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
             <CardTitle className="text-base font-semibold flex items-center gap-2">
               <div className="flex h-6 w-6 items-center justify-center rounded-md bg-amber-500/10 text-amber-500">
                 <Clock className="h-3.5 w-3.5" />
               </div>
               Recently Updated
             </CardTitle>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground tabular-nums">{recentTasks.length} tasks</span>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="hidden text-xs text-muted-foreground tabular-nums sm:inline">{recentTasks.length} tasks</span>
               <Button variant="ghost" size="sm" asChild className="h-8 gap-1">
                 <Link href="/app/teams">
                   View all
@@ -235,13 +235,13 @@ export default function DashboardPage() {
                 <Link
                   key={task.id}
                   href={`/app/tasks/${task.number}`}
-                  className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-accent/50 transition-all duration-200 group row-hover"
+                  className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-2.5 transition-all duration-200 hover:bg-accent/50 group row-hover sm:gap-3 sm:px-3"
                 >
-                  <TypeBadge type={task.type} />
-                  <span className="text-xs text-muted-foreground font-mono">#{task.number}</span>
-                  <span className="text-sm flex-1 truncate font-medium">{task.title}</span>
-                  <span className="text-xs text-muted-foreground/60">{formatRelativeTime(task.updated_at)}</span>
-                  <ArrowRight className="h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-all duration-200 group-hover:translate-x-0.5" />
+                  <TypeBadge type={task.type} className="hidden shrink-0 sm:inline-flex" />
+                  <span className="shrink-0 text-xs text-muted-foreground font-mono">#{task.number}</span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{task.title}</span>
+                  <span className="hidden shrink-0 text-xs text-muted-foreground/60 sm:inline">{formatRelativeTime(task.updated_at)}</span>
+                  <ArrowRight className="hidden h-3.5 w-3.5 shrink-0 text-muted-foreground opacity-0 transition-all duration-200 group-hover:translate-x-0.5 group-hover:opacity-100 sm:block" />
                 </Link>
               ))
             )}
@@ -250,15 +250,15 @@ export default function DashboardPage() {
       </div>
 
       {/* Recent Projects */}
-      <Card className="animate-fade-in-up stagger-7 border-border/60">
-        <CardHeader className="flex flex-row items-center justify-between pb-3">
+      <Card className="animate-fade-in-up stagger-7 min-w-0 border-border/60">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
           <CardTitle className="text-base font-semibold flex items-center gap-2">
             <div className="flex h-6 w-6 items-center justify-center rounded-md bg-primary/10 text-primary">
               <FolderKanban className="h-3.5 w-3.5" />
             </div>
             Recent Projects
           </CardTitle>
-          <Button variant="ghost" size="sm" asChild className="h-8 gap-1">
+          <Button variant="ghost" size="sm" asChild className="h-8 shrink-0 gap-1">
             <Link href="/app/teams">
               View all
               <ArrowRight className="h-3.5 w-3.5" />
@@ -283,7 +283,7 @@ export default function DashboardPage() {
                 <Link
                   key={project.id}
                   href={`/app/projects/${project.slug}`}
-                  className="block p-4 rounded-xl border border-border/60 hover:border-primary/20 transition-all duration-200 group card-hover bg-card/50"
+                  className="block min-w-0 rounded-xl border border-border/60 p-4 transition-all duration-200 hover:border-primary/20 group card-hover bg-card/50"
                 >
                   <div className="flex items-center gap-3 mb-3">
                     <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary transition-all duration-200 group-hover:scale-110 group-hover:shadow-glow">
