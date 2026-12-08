@@ -121,8 +121,13 @@ const SelectContent = React.forwardRef<
   const query = search.trim().toLowerCase();
   const filtered = query ? filterSelectChildren(children, query) : null;
 
-  // Radix can move focus to an item when the filtered rows update. Keep the
-  // caret in the search box while the user is typing.
+  // Radix moves focus to the content/first item when the menu opens and when
+  // filtered rows update. Keep the caret in the search box instead.
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => searchRef.current?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   React.useEffect(() => {
     if (!search) return;
     const timer = window.setTimeout(() => searchRef.current?.focus(), 0);
@@ -140,6 +145,11 @@ const SelectContent = React.forwardRef<
           className
         )}
         position={position}
+        onFocus={(event) => {
+          if (event.target !== searchRef.current) {
+            searchRef.current?.focus();
+          }
+        }}
         {...props}
       >
         <div className="border-b border-border p-2">
