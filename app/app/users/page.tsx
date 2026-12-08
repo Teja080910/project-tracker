@@ -230,9 +230,9 @@ export default function UsersPage() {
       ) : (
         <div className="space-y-2">
           {pageItems.map((u, i) => (
-            <div key={u.id} className={`flex items-center gap-3 px-4 py-3 rounded-lg border border-border hover:shadow-soft hover:border-foreground/20 transition-all duration-200 animate-fade-in-up stagger-${Math.min(i + 1, 7)} ${u.disabled ? 'opacity-50 bg-muted/30' : ''}`}>
+            <div key={u.id} className={`flex flex-wrap items-start gap-3 px-4 py-3 rounded-lg border border-border hover:shadow-soft hover:border-foreground/20 transition-all duration-200 animate-fade-in-up stagger-${Math.min(i + 1, 7)} ${u.disabled ? 'opacity-50 bg-muted/30' : ''}`}>
               <UserAvatar profile={u} className="h-9 w-9" />
-              <div className="flex-1 min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium truncate">{u.full_name ?? u.email}</span>
                   {u.disabled && <Badge variant="outline" className="text-xs text-red-500">Disabled</Badge>}
@@ -240,10 +240,10 @@ export default function UsersPage() {
                 </div>
                 <p className="text-xs text-muted-foreground truncate">{u.email}</p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex w-full items-center justify-end gap-2 pl-12 sm:w-auto sm:shrink-0 sm:pl-0">
                 {isSuperAdmin ? (
                   <Select value={u.role} onValueChange={(v) => updateRole(u.id, v)} disabled={u.id === user?.id}>
-                    <SelectTrigger className="h-8 w-36 text-xs">
+                    <SelectTrigger className="h-8 w-32 text-xs sm:w-36">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

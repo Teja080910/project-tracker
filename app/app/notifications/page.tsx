@@ -379,7 +379,7 @@ function NotificationsContent() {
             return (
               <div
                 key={n.id}
-                className={`flex items-start gap-3 px-4 py-3 rounded-lg border transition-all duration-200 hover:shadow-soft animate-fade-in-up stagger-${Math.min(i + 1, 7)} ${
+                className={`flex flex-wrap items-start gap-3 px-4 py-3 rounded-lg border transition-all duration-200 hover:shadow-soft animate-fade-in-up stagger-${Math.min(i + 1, 7)} ${
                   n.read ? 'border-border bg-transparent hover:bg-secondary/30' : 'border-border bg-secondary/30 hover:bg-secondary/50'
                 }`}
               >
@@ -414,7 +414,7 @@ function NotificationsContent() {
                     <span>{formatRelativeTime(n.created_at)}</span>
                   </div>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex w-full items-center justify-end gap-1 pl-12 sm:w-auto sm:shrink-0 sm:pl-0">
                   {n.link && (
                     <Button asChild variant="ghost" size="sm" className="h-8 text-xs">
                       <Link

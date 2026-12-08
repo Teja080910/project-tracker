@@ -24,7 +24,7 @@ export function ProjectTabs({ slug }: { slug: string }) {
   const base = `/app/projects/${slug}`;
 
   return (
-    <nav className="scrollbar-none flex w-full min-w-0 gap-1 overflow-x-auto overscroll-x-contain border-b border-border pb-px animate-fade-in-up stagger-1">
+    <nav className="scrollbar-none flex w-full min-w-0 gap-1 overflow-x-auto overscroll-x-contain border-b border-border bg-background pb-px animate-fade-in-up stagger-1">
       {tabs.map((tab) => {
         const href = tab.key ? `${base}/${tab.key}` : base;
         const active = tab.key ? pathname.startsWith(href) : pathname === base;
@@ -34,13 +34,13 @@ export function ProjectTabs({ slug }: { slug: string }) {
             key={tab.key || 'overview'}
             href={href}
             className={cn(
-              'flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 py-2 text-[11px] font-medium transition-colors sm:px-3 sm:text-xs',
+              'flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 px-1.5 py-2 text-[10px] font-medium transition-colors sm:gap-1.5 sm:px-3 sm:text-xs',
               active
                 ? 'border-primary text-primary'
                 : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground'
             )}
           >
-            <Icon className="h-3.5 w-3.5" />
+            <Icon className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
             {tab.label}
           </Link>
         );

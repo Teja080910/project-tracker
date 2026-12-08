@@ -191,12 +191,16 @@ export default function DashboardPage() {
                 <Link
                   key={task.id}
                   href={`/app/tasks/${task.number}`}
-                  className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-2.5 transition-all duration-200 hover:bg-accent/50 group row-hover sm:gap-3 sm:px-3"
+                  className="flex min-w-0 flex-col gap-1.5 rounded-lg px-2 py-2.5 transition-all duration-200 hover:bg-accent/50 group row-hover sm:flex-row sm:items-center sm:gap-3 sm:px-3"
                 >
-                  <TypeBadge type={task.type} className="hidden shrink-0 sm:inline-flex" />
-                  <span className="shrink-0 text-xs text-muted-foreground font-mono">#{task.number}</span>
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{task.title}</span>
-                  <span className="hidden shrink-0 sm:inline-flex"><StatusBadge status={task.status} /></span>
+                  <div className="flex min-w-0 items-center gap-2 sm:flex-1">
+                    <span className="shrink-0 text-xs text-muted-foreground font-mono">#{task.number}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{task.title}</span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2 pl-6 sm:pl-0">
+                    <TypeBadge type={task.type} className="shrink-0" />
+                    <StatusBadge status={task.status} className="shrink-0" />
+                  </div>
                   <ArrowRight className="hidden h-3.5 w-3.5 shrink-0 text-muted-foreground opacity-0 transition-all duration-200 group-hover:translate-x-0.5 group-hover:opacity-100 sm:block" />
                 </Link>
               ))

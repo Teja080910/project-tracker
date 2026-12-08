@@ -1697,9 +1697,9 @@ export default function TaskDetailPage() {
             </>
           )}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         <BackButton fallbackHref={backHref} />
-        <div className="flex items-center gap-2 flex-1">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <TypeBadge type={task.type} />
           <span className="text-sm text-muted-foreground">#{task.number}</span>
           {awaitingApproval && (
@@ -1726,15 +1726,15 @@ export default function TaskDetailPage() {
           )}
         </div>
         {canDelete && !task.deleted_at && (
-          <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => setDeleteTaskOpen(true)}>
-            <Trash2 className="h-4 w-4 mr-2" />
-            Delete
+          <Button variant="ghost" size="sm" className="ml-auto px-2 text-destructive hover:text-destructive sm:px-3" onClick={() => setDeleteTaskOpen(true)}>
+            <Trash2 className="h-4 w-4 sm:mr-2" />
+            <span className="hidden sm:inline">Delete</span>
           </Button>
         )}
         {task.deleted_at && profile?.role === 'super_admin' && (
-          <Button variant="ghost" size="sm" onClick={restoreTask}>
-            <RotateCcw className="h-4 w-4 mr-2" />
-            Restore
+          <Button variant="ghost" size="sm" className="ml-auto px-2 sm:px-3" onClick={restoreTask}>
+            <RotateCcw className="h-4 w-4 sm:mr-2" />
+            <span className="hidden sm:inline">Restore</span>
           </Button>
         )}
         </div>
@@ -1800,10 +1800,10 @@ export default function TaskDetailPage() {
             onValueChange={changeDetailTab}
             className="flex flex-col gap-3"
           >
-            <TabsList className="grid w-full max-w-md grid-cols-3 self-start">
-              <TabsTrigger value="comments">Comments ({comments.length})</TabsTrigger>
-              <TabsTrigger value="subtasks">Subtasks ({subtasks.length})</TabsTrigger>
-              <TabsTrigger value="testcases">Test Cases ({testCases.length})</TabsTrigger>
+            <TabsList className="grid h-auto w-full max-w-md grid-cols-3 self-start">
+              <TabsTrigger value="comments" className="px-1 text-[11px] leading-tight whitespace-normal sm:text-sm">Comments ({comments.length})</TabsTrigger>
+              <TabsTrigger value="subtasks" className="px-1 text-[11px] leading-tight whitespace-normal sm:text-sm">Subtasks ({subtasks.length})</TabsTrigger>
+              <TabsTrigger value="testcases" className="px-1 text-[11px] leading-tight whitespace-normal sm:text-sm">Tests ({testCases.length})</TabsTrigger>
             </TabsList>
             <Card className="card-hover animate-fade-in-up stagger-2 flex shrink-0 flex-col overflow-hidden xl:h-[calc(100vh_-_15rem)] xl:min-h-[560px]">
               <CardContent className="p-0 flex-1 flex flex-col overflow-hidden">
