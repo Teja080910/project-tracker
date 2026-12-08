@@ -43,6 +43,28 @@ function LoginContent() {
 
   const handleGoogleSignIn = async () => {
     setGoogleLoading(true);
+
+    // Android WebView blocks Google's OAuth page. Use native Google Sign-In
+    // and exchange the ID token with the platform auth service instead.
+    const { Capacitor } = await import('@capacitor/core');
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const { GoogleSignIn } = await import('@/lib/native/google-signin');
+        const { idToken } = await GoogleSignIn.signIn();
+        const { error } = await platform.auth.signInWithIdToken(idToken);
+        if (error) {
+          toast.error(error.message);
+          setGoogleLoading(false);
+          return;
+        }
+        router.replace(redirectTo || '/app');
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Google sign-in failed');
+        setGoogleLoading(false);
+      }
+      return;
+    }
+
     const { error } = await platform.auth.signInWithOAuth({
       provider: 'google',
       options: {

@@ -709,6 +709,23 @@ export const platform = {
       return { data: null, error: null };
     },
 
+    async signInWithIdToken(idToken: string) {
+      const response = await fetch(`${AUTH_URL}/api/auth/sign-in/social`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ provider: 'google', idToken: { token: idToken } }),
+      });
+      const body = (await response.json().catch(() => null)) as { message?: string } | null;
+      if (!response.ok) {
+        return { data: null, error: { message: body?.message ?? 'Google sign-in failed' } };
+      }
+      tokenCache = null;
+      const session = await fetchSession();
+      notify('SIGNED_IN', session);
+      return { data: { session, user: session?.user ?? null }, error: null };
+    },
+
     async signOut() {
       await fetch(`${AUTH_URL}/api/auth/sign-out`, {
         method: 'POST',
