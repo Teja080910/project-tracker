@@ -77,7 +77,14 @@ export async function POST(req: NextRequest) {
               token,
               notification: { title, body: body ?? '' },
               data: { link: link ?? '/app', title, body: body ?? '' },
-              android: { priority: 'high' },
+              android: {
+                priority: 'high',
+                notification: {
+                  icon: 'ic_stat_notify',
+                  color: '#60a5fa',
+                  channelId: 'tracker',
+                },
+              },
             });
           } else {
             await webpush.sendNotification(

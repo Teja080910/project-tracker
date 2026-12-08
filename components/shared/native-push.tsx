@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { toast } from 'sonner';
 import { useAuth } from '@/lib/auth-context';
 import { platform } from '@/lib/platform/client';
 
@@ -26,6 +27,31 @@ export function NativePush() {
         const permission = await PushNotifications.requestPermissions();
         if (permission.receive !== 'granted') return;
 
+        const { LocalNotifications } = await import('@capacitor/local-notifications');
+        try {
+          await LocalNotifications.createChannel({
+            id: 'tracker',
+            name: 'Tracker notifications',
+            description: 'Assignments, comments and status changes',
+            importance: 5,
+            visibility: 1,
+            vibration: true,
+            lights: true,
+            lightColor: '#60a5fa',
+          });
+        } catch {
+          // iOS or an older Android version.
+        }
+
+        removers.push(
+          (await LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
+            const link = event.notification?.extra?.link;
+            if (typeof link === 'string' && link.startsWith('/')) {
+              window.location.assign(link);
+            }
+          })).remove,
+        );
+
         removers.push(
           (await PushNotifications.addListener('registration', async ({ value }) => {
             if (!value) return;
@@ -42,6 +68,31 @@ export function NativePush() {
         removers.push(
           (await PushNotifications.addListener('registrationError', (error) => {
             console.warn('Native push registration failed:', error);
+          })).remove,
+        );
+
+        removers.push(
+          (await PushNotifications.addListener('pushNotificationReceived', async (notification) => {
+            const title = notification.title ?? 'Notification';
+            const body = notification.body ?? '';
+            const link = notification.data?.link;
+            try {
+              await LocalNotifications.schedule({
+                notifications: [
+                  {
+                    id: Math.floor(Date.now() / 1000) % 2147483647,
+                    title,
+                    body,
+                    channelId: 'tracker',
+                    smallIcon: 'ic_stat_notify',
+                    iconColor: '#60a5fa',
+                    extra: { link },
+                  },
+                ],
+              });
+            } catch {
+              toast(title, { description: body });
+            }
           })).remove,
         );
 
