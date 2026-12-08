@@ -16,20 +16,39 @@ function nodeText(node: React.ReactNode): string {
   return '';
 }
 
-function filterSelectChildren(children: React.ReactNode, query: string): React.ReactNode {
-  const filtered = React.Children.toArray(children)
-    .map((child) => {
-      if (!React.isValidElement(child)) return null;
-      const props = child.props as { value?: unknown; children?: React.ReactNode };
-      if (props.value !== undefined) {
-        return nodeText(props.children).toLowerCase().includes(query) ? child : null;
-      }
-      const nested = filterSelectChildren(props.children, query);
-      if (React.Children.count(nested) === 0) return null;
-      return React.cloneElement(child, { children: nested } as never);
-    })
-    .filter(Boolean);
-  return filtered.length > 0 ? filtered : null;
+function filterSelectChildren(
+  children: React.ReactNode,
+  query: string
+): { children: React.ReactNode; matches: number } {
+  let matches = 0;
+  const mapped = React.Children.toArray(children).map((child) => {
+    if (!React.isValidElement(child)) return child;
+    const props = child.props as {
+      value?: unknown;
+      children?: React.ReactNode;
+      style?: React.CSSProperties;
+    };
+    const hiddenStyle = { ...(props.style ?? {}), display: 'none' };
+
+    // SelectItem: keep it mounted and only hide non-matching rows. Radix
+    // focuses the first item whenever the item collection changes, which
+    // steals focus from the search input after the first keystroke.
+    if (props.value !== undefined) {
+      const isMatch = nodeText(props.children).toLowerCase().includes(query);
+      if (isMatch) matches += 1;
+      return isMatch ? child : (React.cloneElement(child, { style: hiddenStyle } as never));
+    }
+
+    const nested = filterSelectChildren(props.children, query);
+    matches += nested.matches;
+    if (query && nested.matches === 0) {
+      return React.cloneElement(child, { style: hiddenStyle } as never);
+    }
+    return nested.children === props.children
+      ? child
+      : React.cloneElement(child, { children: nested.children } as never);
+  });
+  return { children: mapped, matches };
 }
 
 const Select = SelectPrimitive.Root;
@@ -99,7 +118,7 @@ const SelectContent = React.forwardRef<
 >(({ className, children, position = 'popper', ...props }, ref) => {
   const [search, setSearch] = React.useState('');
   const query = search.trim().toLowerCase();
-  const filtered = query ? filterSelectChildren(children, query) : children;
+  const filtered = query ? filterSelectChildren(children, query) : null;
 
   return (
     <SelectPrimitive.Portal>
@@ -135,7 +154,8 @@ const SelectContent = React.forwardRef<
               'max-h-64 w-full min-w-[var(--radix-select-trigger-width)] overflow-y-auto'
           )}
         >
-          {filtered ?? (
+          {filtered ? filtered.children : children}
+          {filtered && filtered.matches === 0 && (
             <div className="px-2 py-3 text-center text-xs text-muted-foreground">No results</div>
           )}
         </SelectPrimitive.Viewport>

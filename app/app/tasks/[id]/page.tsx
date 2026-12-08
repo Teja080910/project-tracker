@@ -15,6 +15,10 @@ import {
   User,
   Pencil,
   Download,
+  FolderKanban,
+  ChevronRight,
+  Layers3,
+  Flag,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -1415,7 +1419,9 @@ export default function TaskDetailPage() {
   };
 
   const isProjectAdmin = myRole === 'project_admin' || teamRole === 'team_admin' || teamRole === 'owner';
-  const taskWorkstreamKind = workstreams.find((stream) => stream.id === task?.workstream_id)?.kind_key;
+  const taskWorkstream = workstreams.find((stream) => stream.id === task?.workstream_id);
+  const taskMilestone = milestones.find((milestone) => milestone.id === task?.milestone_id);
+  const taskWorkstreamKind = taskWorkstream?.kind_key;
   const taskStatusOptions = getTaskStatusesForWorkstream(taskWorkstreamKind);
   const canEdit = isProjectAdmin || isGlobalAdmin(profile) || task?.reporter_id === user?.id;
   const canDelete = isProjectAdmin || isGlobalAdmin(profile);
@@ -1567,7 +1573,47 @@ export default function TaskDetailPage() {
 
   return (
     <div className="flex flex-col gap-6 xl:min-h-0 xl:flex-1">
-      <div className="flex shrink-0 items-center gap-3 animate-fade-in-up">
+      <div className="flex shrink-0 flex-col gap-2 animate-fade-in-up">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          {task.project && (
+            <Link
+              href={`/app/projects/${task.project.slug}`}
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-secondary hover:text-foreground"
+            >
+              <FolderKanban className="h-3 w-3" />
+              {task.project.name}
+            </Link>
+          )}
+          <ChevronRight className="h-3 w-3 opacity-50" />
+          {taskWorkstream && task.project ? (
+            <Link
+              href={`/app/projects/${task.project.slug}/workstreams/${taskWorkstream.slug}`}
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-secondary hover:text-foreground"
+            >
+              <Layers3 className="h-3 w-3" />
+              {taskWorkstream.name}
+            </Link>
+          ) : (
+            <span className="px-1.5 py-0.5">No workstream</span>
+          )}
+          {taskWorkstream && (
+            <>
+              <ChevronRight className="h-3 w-3 opacity-50" />
+              {taskMilestone && task.project ? (
+                <Link
+                  href={`/app/projects/${task.project.slug}/workstreams/${taskWorkstream.slug}/milestones/${taskMilestone.slug}`}
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-secondary hover:text-foreground"
+                >
+                  <Flag className="h-3 w-3" />
+                  {taskMilestone.name}
+                </Link>
+              ) : (
+                <span className="px-1.5 py-0.5">No milestone</span>
+              )}
+            </>
+          )}
+        </div>
+        <div className="flex items-center gap-3">
         <BackButton fallbackHref={backHref} />
         <div className="flex items-center gap-2 flex-1">
           <TypeBadge type={task.type} />
@@ -1607,6 +1653,7 @@ export default function TaskDetailPage() {
             Restore
           </Button>
         )}
+        </div>
       </div>
 
       {task.deleted_at && (
