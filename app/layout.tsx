@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import localFont from 'next/font/local';
 import { ThemeProvider } from '@/lib/theme-provider';
 import { AuthProvider } from '@/lib/auth-context';
+import { MobileShell } from '@/components/shared/mobile-shell';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { APP_NAME, APP_URL, APP_LOGO_URL } from '@/lib/app-config';
@@ -43,6 +44,7 @@ export default function RootLayout({
         <ThemeProvider>
           <AuthProvider>
             <TooltipProvider delayDuration={200}>
+              <MobileShell />
               {children}
               <Toaster position="top-center" />
             </TooltipProvider>

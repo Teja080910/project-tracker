@@ -52,7 +52,7 @@ jobs:
             --exclude 'node_modules' \
             --exclude '.next' \
             --exclude '.env*' \
-            --exclude 'android' \
+            --exclude 'android*' \
             --exclude '*.log' \
             --exclude '*.tsbuildinfo' \
             ./ "${{ secrets.TRACKER_USER }}@${{ secrets.TRACKER_HOST }}:/opt/aso/project-tracker/"

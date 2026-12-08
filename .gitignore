@@ -39,8 +39,6 @@ config.toml
 
 # android / TWA build output and signing material
 /android/keystore/
-*.keystore
-*.jks
 /android/.gradle/
 /android/build/
 /android/app/build/
@@ -48,3 +46,12 @@ config.toml
 /android/local.properties
 /android/app-release-*
 /android/*.idsig
+/android-twa/keystore/
+/android-twa/.gradle/
+/android-twa/build/
+/android-twa/app/build/
+/android-twa/.idea/
+/android-twa/local.properties
+/android-twa/app-release-*
+*.keystore
+*.jks
