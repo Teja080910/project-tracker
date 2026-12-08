@@ -2045,6 +2045,11 @@ export default function TaskDetailPage() {
                                     align={isMine ? 'end' : 'start'}
                                     side="top"
                                     className="w-60 overflow-hidden p-0"
+                                    onFocusOutside={(event) => {
+                                      // The popover opens while the finger is still down; on release mobile
+                                      // moves focus back to the chip, which would dismiss it instantly.
+                                      event.preventDefault();
+                                    }}
                                   >
                                     <div className="flex items-center gap-2 border-b border-border/60 px-3 py-2">
                                       <span className="text-base leading-none">{emoji}</span>
