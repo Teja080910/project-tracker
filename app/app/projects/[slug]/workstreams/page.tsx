@@ -62,6 +62,7 @@ import {
   type TrackerConfig,
 } from '@/lib/constants';
 import { cn, formatDate, userLabel } from '@/lib/utils';
+import { useUrlArray, useUrlString } from '@/lib/use-url-state';
 import { toast } from 'sonner';
 import type { Profile, Project, Workstream } from '@/lib/types';
 
@@ -84,9 +85,9 @@ export default function WorkstreamsPage() {
   const [config, setConfig] = useState<TrackerConfig | null>(null);
   const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [kindFilters, setKindFilters] = useState<string[]>([]);
-  const [ownerFilters, setOwnerFilters] = useState<string[]>([]);
+  const [search, setSearch] = useUrlString('q');
+  const [kindFilters, setKindFilters] = useUrlArray('kinds');
+  const [ownerFilters, setOwnerFilters] = useUrlArray('owners');
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [newPreset, setNewPreset] = useState('custom');

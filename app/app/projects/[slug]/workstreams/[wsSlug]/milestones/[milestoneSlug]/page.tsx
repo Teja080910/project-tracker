@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { Archive, ArchiveRestore, Flag, Loader2, MoreHorizontal, Pencil, Plus, Search } from 'lucide-react';
@@ -47,18 +47,22 @@ import {
   MILESTONE_KINDS,
   MILESTONE_STATUSES,
   TASK_PRIORITIES,
+  TASK_STATUSES,
   TASK_TYPES,
+  getDefaultTaskStatuses,
   getMilestoneKindLabel,
   getMilestoneStatusLabel,
   getTaskStatusLabelForWorkstream,
   getTaskStatusesForWorkstream,
 } from '@/lib/constants';
 import { formatDate, userLabel } from '@/lib/utils';
+import { useUrlArray, useUrlNumber, useUrlParams, useUrlString } from '@/lib/use-url-state';
 import { toast } from 'sonner';
 import type { Milestone, Profile, Project, Task, Workstream } from '@/lib/types';
 
 const PAGE_SIZE = 20;
 const DONE_STATUSES = new Set(['released']);
+const ALL_TASK_STATUSES = TASK_STATUSES.map((status) => status.value);
 
 export default function MilestoneDetailPage() {
   const params = useParams();
@@ -84,12 +88,23 @@ export default function MilestoneDetailPage() {
   const [editDue, setEditDue] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const [search, setSearch] = useState('');
-  const [statusFilters, setStatusFilters] = useState<string[]>([]);
-  const [typeFilters, setTypeFilters] = useState<string[]>([]);
-  const [priorityFilters, setPriorityFilters] = useState<string[]>([]);
-  const [assigneeFilters, setAssigneeFilters] = useState<string[]>([]);
-  const [page, setPage] = useState(1);
+  const { searchParams, updateParams } = useUrlParams();
+  const statusTouchedRef = useRef(false);
+  const [search, setSearch] = useUrlString('q', '', ['page']);
+  const [statusFilters, setStatusFilters] = useState<string[]>(() => {
+    const raw = searchParams.get('status');
+    if (raw && raw !== 'all' && raw !== 'default') {
+      const values = raw
+        .split(',')
+        .filter((value) => (ALL_TASK_STATUSES as string[]).includes(value));
+      if (values.length) return values;
+    }
+    return getDefaultTaskStatuses(profile?.role) ?? [];
+  });
+  const [typeFilters, setTypeFilters] = useUrlArray('type', [], ['page']);
+  const [priorityFilters, setPriorityFilters] = useUrlArray('priority', [], ['page']);
+  const [assigneeFilters, setAssigneeFilters] = useUrlArray('assignee', [], ['page']);
+  const [page, setPage] = useUrlNumber('page');
 
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
   const [taskTitle, setTaskTitle] = useState('');
@@ -98,6 +113,34 @@ export default function MilestoneDetailPage() {
   const [taskAssignee, setTaskAssignee] = useState('none');
   const [taskDueDate, setTaskDueDate] = useState('');
   const [taskSaving, setTaskSaving] = useState(false);
+
+  // Role-based default statuses (developer/tester). Only applied when the URL
+  // has no explicit status filter, so shared links always win.
+  useEffect(() => {
+    if (statusTouchedRef.current || searchParams.get('status')) return;
+    setStatusFilters(getDefaultTaskStatuses(profile?.role) ?? []);
+  }, [profile?.role, searchParams]);
+
+  // Keep status chips in sync with explicit URL changes (back/forward).
+  useEffect(() => {
+    if (!statusTouchedRef.current) return;
+    const raw = searchParams.get('status');
+    if (!raw || raw === 'all' || raw === 'default') return;
+    const values = raw
+      .split(',')
+      .filter((value) => (ALL_TASK_STATUSES as string[]).includes(value));
+    if (values.length) setStatusFilters(values);
+  }, [searchParams]);
+
+  const applyStatusFilters = useCallback(
+    (next: string[]) => {
+      statusTouchedRef.current = true;
+      const values = ALL_TASK_STATUSES.filter((status) => next.includes(status));
+      setStatusFilters(values);
+      updateParams({ status: values.length ? values.join(',') : '', page: '' });
+    },
+    [updateParams]
+  );
 
   const fetchData = useCallback(async () => {
     if (!user) return;
@@ -207,11 +250,8 @@ export default function MilestoneDetailPage() {
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   useEffect(() => {
-    setPage(1);
-  }, [search, statusFilters, typeFilters, priorityFilters, assigneeFilters]);
-  useEffect(() => {
-    if (page > totalPages) setPage(1);
-  }, [page, totalPages]);
+    if (!loading && page > totalPages) setPage(1);
+  }, [loading, page, totalPages, setPage]);
   const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const openEdit = () => {
@@ -410,7 +450,7 @@ export default function MilestoneDetailPage() {
                 hint: String(tasks.filter((task) => task.status === status.value).length),
               }))}
               selected={statusFilters}
-              onChange={setStatusFilters}
+              onChange={applyStatusFilters}
               placeholder="All statuses"
               searchPlaceholder="Search statuses..."
               className="w-full sm:w-40"

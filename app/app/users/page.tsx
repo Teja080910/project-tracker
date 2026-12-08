@@ -31,6 +31,7 @@ import { useAuth } from '@/lib/auth-context';
 import { isGlobalAdmin } from '@/lib/access';
 import { ROLES, getRoleLabel } from '@/lib/constants';
 import { formatDate } from '@/lib/utils';
+import { useUrlString } from '@/lib/use-url-state';
 import { toast } from 'sonner';
 import Link from 'next/link';
 import type { Profile } from '@/lib/types';
@@ -39,7 +40,7 @@ export default function UsersPage() {
   const { profile, user, teamAdmin } = useAuth();
   const [users, setUsers] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useUrlString('q');
   const [addOpen, setAddOpen] = useState(false);
   const [newEmail, setNewEmail] = useState('');
   const [newName, setNewName] = useState('');

@@ -23,6 +23,7 @@ import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
 import { isGlobalAdmin, loadTeamAccess, type TeamAccess } from '@/lib/access';
 import { getRoleLabel } from '@/lib/constants';
+import { useUrlString } from '@/lib/use-url-state';
 import { toast } from 'sonner';
 import type { Team } from '@/lib/types';
 
@@ -37,7 +38,7 @@ export default function TeamsPage() {
   const [access, setAccess] = useState<TeamAccess | null>(null);
   const [counts, setCounts] = useState<TeamCounts>({ members: {}, projects: {} });
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useUrlString('q');
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');

@@ -44,6 +44,7 @@ import { useAuth } from '@/lib/auth-context';
 import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
 import { getAssetKindLabel, getWorkstreamKindLabel } from '@/lib/constants';
 import { cn, formatDate } from '@/lib/utils';
+import { useUrlString } from '@/lib/use-url-state';
 import { toast } from 'sonner';
 import type { Project, ProjectAsset, Workstream } from '@/lib/types';
 
@@ -66,7 +67,7 @@ export default function AssetsPage() {
   const [assets, setAssets] = useState<ProjectAsset[]>([]);
   const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [kindFilter, setKindFilter] = useState('all');
+  const [kindFilter, setKindFilter] = useUrlString('kind', 'all');
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [title, setTitle] = useState('');

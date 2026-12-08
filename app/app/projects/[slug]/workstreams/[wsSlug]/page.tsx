@@ -64,6 +64,7 @@ import {
   getWorkstreamStatusMeta,
 } from '@/lib/constants';
 import { cn, formatDate, userLabel } from '@/lib/utils';
+import { useUrlArray, useUrlString } from '@/lib/use-url-state';
 import { toast } from 'sonner';
 import type {
   Milestone,
@@ -124,9 +125,9 @@ export default function WorkstreamDetailPage() {
   const [milestoneEditTarget, setMilestoneEditTarget] = useState<Milestone | null>(null);
   const [milestoneArchiveTarget, setMilestoneArchiveTarget] = useState<Milestone | null>(null);
   const [milestoneArchiveSaving, setMilestoneArchiveSaving] = useState(false);
-  const [milestoneSearch, setMilestoneSearch] = useState('');
-  const [milestoneKindFilters, setMilestoneKindFilters] = useState<string[]>([]);
-  const [milestoneStatusFilters, setMilestoneStatusFilters] = useState<string[]>([]);
+  const [milestoneSearch, setMilestoneSearch] = useUrlString('q');
+  const [milestoneKindFilters, setMilestoneKindFilters] = useUrlArray('kinds');
+  const [milestoneStatusFilters, setMilestoneStatusFilters] = useUrlArray('statuses');
 
   const [workstreamEditOpen, setWorkstreamEditOpen] = useState(false);
   const [editWorkstreamName, setEditWorkstreamName] = useState('');

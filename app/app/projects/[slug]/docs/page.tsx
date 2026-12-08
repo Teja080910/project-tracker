@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import {
   BookOpen,
   Plus,
@@ -41,6 +41,7 @@ import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
 import { formatRelativeTime, cn } from '@/lib/utils';
+import { useUrlBoolean, useUrlParams, useUrlString } from '@/lib/use-url-state';
 import { toast } from 'sonner';
 import type { Project, ProjectDoc, Workstream } from '@/lib/types';
 
@@ -175,7 +176,6 @@ export default function ProjectDocsPage() {
 
 function ProjectDocsContent() {
   const params = useParams();
-  const router = useRouter();
   const searchParams = useSearchParams();
   const { user } = useAuth();
   const projectSlug = params.slug as string;
@@ -184,8 +184,9 @@ function ProjectDocsContent() {
   const [project, setProject] = useState<Project | null>(null);
   const [docs, setDocs] = useState<ProjectDoc[]>([]);
   const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
-  const [workstreamFilter, setWorkstreamFilter] = useState('all');
-  const [showArchived, setShowArchived] = useState(false);
+  const [workstreamFilter, setWorkstreamFilter] = useUrlString('workstream', 'all');
+  const [showArchived, setShowArchived] = useUrlBoolean('archived');
+  const { updateParams } = useUrlParams();
   const [loading, setLoading] = useState(true);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState(false);
@@ -205,10 +206,9 @@ function ProjectDocsContent() {
   const selectDoc = useCallback(
     (id: string | null) => {
       setEditing(false);
-      const base = `/app/projects/${projectSlug}/docs`;
-      router.replace(id ? `${base}?doc=${id}` : base, { scroll: false });
+      updateParams({ doc: id ?? '' });
     },
-    [router, projectSlug]
+    [updateParams]
   );
 
   const fetchData = useCallback(async () => {
