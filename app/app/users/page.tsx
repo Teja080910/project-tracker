@@ -29,7 +29,7 @@ import { PaginationControls } from '@/components/shared/pagination';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
 import { isGlobalAdmin } from '@/lib/access';
-import { ROLES, getRoleLabel } from '@/lib/constants';
+import { ROLES, getRoleLabel, roleRank } from '@/lib/constants';
 import { formatDate } from '@/lib/utils';
 import { useUrlString } from '@/lib/use-url-state';
 import { toast } from 'sonner';
@@ -69,7 +69,11 @@ export default function UsersPage() {
     fetchUsers();
   }, [fetchUsers]);
 
-  const filtered = users.filter(
+  const manageableUsers = isSuperAdmin
+    ? users
+    : users.filter((u) => u.id === user?.id || roleRank(u.role) <= roleRank(profile?.role));
+
+  const filtered = manageableUsers.filter(
     (u) =>
       (u.full_name?.toLowerCase().includes(search.toLowerCase()) ?? false) ||
       u.email.toLowerCase().includes(search.toLowerCase())
@@ -80,9 +84,9 @@ export default function UsersPage() {
     if (page > totalPages) setPage(1);
   }, [page, totalPages]);
 
-  const availableRoles = isSuperAdmin
-    ? ROLES
-    : ROLES.filter((r: any) => r.value === 'developer' || r.value === 'tester' || r.value === 'viewer');
+  const availableRoles = ROLES.filter(
+    (r: any) => roleRank(r.value) <= roleRank(profile?.role)
+  );
 
   if (!canManageUsers) {
     return (

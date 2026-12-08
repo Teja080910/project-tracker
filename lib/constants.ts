@@ -126,6 +126,29 @@ export const ROLES = [
   { value: 'viewer', label: 'Viewer' },
 ] as const;
 
+const ROLE_RANK: Record<string, number> = {
+  super_admin: 1000,
+  admin: 900,
+  project_admin: 700,
+  team_admin: 700,
+  developer: 500,
+  tester: 500,
+  marketer: 500,
+  analyst: 500,
+  viewer: 100,
+};
+
+export function roleRank(role?: string | null): number {
+  return role ? ROLE_RANK[role] ?? 0 : 0;
+}
+
+export function rolesAtOrBelow(role?: string | null): string[] {
+  const rank = roleRank(role);
+  return Object.entries(ROLE_RANK)
+    .filter(([, value]) => value <= rank)
+    .map(([key]) => key);
+}
+
 export const PROJECT_ROLES = [
   { value: 'project_admin', label: 'Project Admin' },
   { value: 'developer', label: 'Developer' },
