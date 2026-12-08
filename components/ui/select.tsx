@@ -118,21 +118,32 @@ const SelectContent = React.forwardRef<
 >(({ className, children, position = 'popper', ...props }, ref) => {
   const [search, setSearch] = React.useState('');
   const searchRef = React.useRef<HTMLInputElement>(null);
+  const searchEngagedRef = React.useRef(false);
   const query = search.trim().toLowerCase();
   const filtered = query ? filterSelectChildren(children, query) : null;
+  // On touch devices focusing the search box opens the virtual keyboard,
+  // which makes the menu jump/close. Only autofocus for pointer devices.
+  const isTouch = React.useMemo(
+    () =>
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0),
+    []
+  );
 
   // Radix moves focus to the content/first item when the menu opens and when
   // filtered rows update. Keep the caret in the search box instead.
   React.useEffect(() => {
+    if (isTouch) return;
     const timer = window.setTimeout(() => searchRef.current?.focus(), 0);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [isTouch]);
 
   React.useEffect(() => {
     if (!search) return;
+    if (isTouch && !searchEngagedRef.current) return;
     const timer = window.setTimeout(() => searchRef.current?.focus(), 0);
     return () => window.clearTimeout(timer);
-  }, [search]);
+  }, [isTouch, search]);
 
   return (
     <SelectPrimitive.Portal>
@@ -146,7 +157,11 @@ const SelectContent = React.forwardRef<
         )}
         position={position}
         onFocus={(event) => {
-          if (event.target !== searchRef.current) {
+          if (event.target === searchRef.current) {
+            searchEngagedRef.current = true;
+            return;
+          }
+          if (!isTouch || searchEngagedRef.current) {
             searchRef.current?.focus();
           }
         }}
@@ -162,7 +177,7 @@ const SelectContent = React.forwardRef<
               onKeyDown={(event) => event.stopPropagation()}
               placeholder="Search..."
               className="h-8 w-full rounded-md border border-input bg-background pl-7 pr-2 text-xs outline-none focus:border-ring"
-              autoFocus
+              autoFocus={!isTouch}
             />
           </div>
         </div>
