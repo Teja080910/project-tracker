@@ -86,8 +86,12 @@ export default function PrivacyPage() {
             <p>
               Team content is kept while your account is active and for as long as needed to operate
               the service. Administrators can remove users and content. To request deletion of your
-              account or personal data, contact us at the address below; we will respond within a
-              reasonable period and delete data unless we are required to keep it by law.
+              account or personal data, use the{' '}
+              <Link className="underline" href="/delete-account">
+                account deletion page
+              </Link>{' '}
+              or contact us at the address below; we will respond within a reasonable period and
+              delete data unless we are required to keep it by law.
             </p>
           </section>
 
