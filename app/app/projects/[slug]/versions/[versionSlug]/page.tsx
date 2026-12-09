@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useRef, useState, useCallback } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Tag, Plus, Calendar, Search, Settings, Loader2, Check, ChevronsUpDown, File as FileIcon, X, RotateCcw, ListFilter } from 'lucide-react';
+import { Tag, Plus, Calendar, Search, Settings, Loader2, Check, ChevronsUpDown, File as FileIcon, X, RotateCcw, ListFilter, List, ListTree, ChevronRight, ChevronDown } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -105,6 +105,8 @@ function VersionDetailContent() {
   const [filterPriority, setFilterPriority] = useState<string>(() => searchParams.get('priority') ?? 'all');
   const [filterAssignee, setFilterAssignee] = useState<string>(() => searchParams.get('assignee') ?? 'all');
   const [taskView, setTaskView] = useState<'active' | 'deleted'>(() => (searchParams.get('view') === 'deleted' ? 'deleted' : 'active'));
+  const [taskLayout, setTaskLayout] = useState<'flat' | 'structured'>(() => (searchParams.get('layout') === 'structured' ? 'structured' : 'flat'));
+  const [collapsedTasks, setCollapsedTasks] = useState<Set<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
@@ -293,6 +295,30 @@ function VersionDetailContent() {
 
   const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+
+  // Structured view: Story -> Task -> Subtask using task.parent_id.
+  const filteredIds = new Set(filtered.map((t: any) => t.id as string));
+  const childrenByParent = new Map<string, any[]>();
+  const treeRoots: any[] = [];
+  for (const task of filtered as any[]) {
+    const parentId = task.parent_id && filteredIds.has(task.parent_id) ? task.parent_id : null;
+    if (parentId) {
+      const list = childrenByParent.get(parentId) ?? [];
+      list.push(task);
+      childrenByParent.set(parentId, list);
+    } else {
+      treeRoots.push(task);
+    }
+  }
+  const toggleTaskCollapsed = (id: string) => {
+    setCollapsedTasks((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
   useEffect(() => {
     // Wait for the task list to load; otherwise an empty list would
     // immediately clamp page 2+ back to page 1 and wipe the URL param.
@@ -319,6 +345,73 @@ function VersionDetailContent() {
     }
     toast.success('Task restored');
     setTasks((prev) => prev.map((t: any) => (t.id === id ? { ...t, deleted_at: null, deleted_by: null } : t)));
+  };
+
+  const renderStructuredTask = (task: any, depth: number) => {
+    const children = childrenByParent.get(task.id) ?? [];
+    const collapsed = collapsedTasks.has(task.id);
+    const rowContent = (
+      <>
+        <TypeBadge type={task.type} />
+        <span className="shrink-0 text-xs text-muted-foreground">#{task.number}</span>
+        <span
+          className={`text-sm order-first basis-full truncate sm:order-none sm:basis-auto sm:flex-1 ${
+            task.deleted_at ? 'line-through text-muted-foreground' : ''
+          }`}
+        >
+          {task.title}
+        </span>
+        <PriorityBadge priority={task.priority} />
+        {task.assignee && <UserAvatar profile={task.assignee} className="hidden h-6 w-6 sm:block" />}
+        <StatusBadge status={task.status} />
+      </>
+    );
+
+    return (
+      <div key={task.id} className="space-y-1">
+        <div
+          className={`flex items-center gap-1 rounded-lg border border-transparent hover:border-border hover:bg-secondary/40 hover:shadow-soft ${
+            depth > 0 ? 'border-l border-border/60 py-0.5 pl-2' : ''
+          }`}
+          style={depth > 0 ? { marginLeft: `${depth * 16}px` } : undefined}
+        >
+          {children.length > 0 ? (
+            <button
+              type="button"
+              className="flex h-7 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
+              aria-label={collapsed ? `Expand ${task.title}` : `Collapse ${task.title}`}
+              onClick={() => toggleTaskCollapsed(task.id)}
+            >
+              {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </button>
+          ) : (
+            <span className="w-6 shrink-0" />
+          )}
+          <Link
+            href={`/app/tasks/${task.number}`}
+            className="flex min-w-0 flex-1 flex-wrap items-center gap-2 px-2 py-2.5 transition-colors sm:gap-3"
+          >
+            {rowContent}
+          </Link>
+          {showDeleted && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="mr-2 shrink-0 text-muted-foreground"
+              onClick={() => restoreTask(task.id)}
+            >
+              <RotateCcw className="mr-1 h-4 w-4" />
+              Restore
+            </Button>
+          )}
+        </div>
+        {!collapsed && children.length > 0 && (
+          <div className="space-y-1">
+            {children.map((child: any) => renderStructuredTask(child, depth + 1))}
+          </div>
+        )}
+      </div>
+    );
   };
 
   const saveVersion = async () => {
@@ -997,6 +1090,34 @@ function VersionDetailContent() {
             className="pl-9 h-9"
           />
         </div>
+        <div className="col-span-2 inline-flex w-fit items-center rounded-lg border border-border bg-muted/30 p-0.5">
+          <Button
+            type="button"
+            variant={taskLayout === 'flat' ? 'secondary' : 'ghost'}
+            size="sm"
+            className="h-8 gap-1.5 px-2.5 text-xs"
+            onClick={() => {
+              setTaskLayout('flat');
+              updateParams({ layout: '' });
+            }}
+          >
+            <List className="h-3.5 w-3.5" />
+            Unstructured
+          </Button>
+          <Button
+            type="button"
+            variant={taskLayout === 'structured' ? 'secondary' : 'ghost'}
+            size="sm"
+            className="h-8 gap-1.5 px-2.5 text-xs"
+            onClick={() => {
+              setTaskLayout('structured');
+              updateParams({ layout: 'structured' });
+            }}
+          >
+            <ListTree className="h-3.5 w-3.5" />
+            Structured
+          </Button>
+        </div>
         {isSuperAdmin && (
           <Select
             value={showDeleted ? 'deleted' : 'active'}
@@ -1153,6 +1274,14 @@ function VersionDetailContent() {
             />
           </CardContent>
         </Card>
+      ) : taskLayout === 'structured' ? (
+        <div className="space-y-1">
+          {treeRoots.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">No tasks match filters</p>
+          ) : (
+            treeRoots.map((task: any) => renderStructuredTask(task, 0))
+          )}
+        </div>
       ) : (
         <div className="space-y-1">
           {pageItems.map((task: any) => {
@@ -1205,12 +1334,14 @@ function VersionDetailContent() {
           })}
         </div>
       )}
-      <PaginationControls
-        page={page}
-        pageSize={PAGE_SIZE}
-        total={filtered.length}
-        onPageChange={changePage}
-      />
+      {taskLayout === 'flat' && (
+        <PaginationControls
+          page={page}
+          pageSize={PAGE_SIZE}
+          total={filtered.length}
+          onPageChange={changePage}
+        />
+      )}
     </div>
   );
 }
