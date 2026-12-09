@@ -82,7 +82,8 @@ export async function POST(req: NextRequest) {
                 notification: {
                   icon: 'ic_stat_notify',
                   color: '#60a5fa',
-                  channelId: 'tracker',
+                  channelId: 'tracker-v2',
+                  sound: 'tracker_notification',
                 },
               },
             });

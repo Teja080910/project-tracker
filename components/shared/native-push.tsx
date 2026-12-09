@@ -30,7 +30,7 @@ export function NativePush() {
         const { LocalNotifications } = await import('@capacitor/local-notifications');
         try {
           await LocalNotifications.createChannel({
-            id: 'tracker',
+            id: 'tracker-v2',
             name: 'Tracker notifications',
             description: 'Assignments, comments and status changes',
             importance: 5,
@@ -38,6 +38,7 @@ export function NativePush() {
             vibration: true,
             lights: true,
             lightColor: '#60a5fa',
+            sound: 'tracker_notification.mp3',
           });
         } catch {
           // iOS or an older Android version.
@@ -83,7 +84,7 @@ export function NativePush() {
                     id: Math.floor(Date.now() / 1000) % 2147483647,
                     title,
                     body,
-                    channelId: 'tracker',
+                    channelId: 'tracker-v2',
                     smallIcon: 'ic_stat_notify',
                     iconColor: '#60a5fa',
                     extra: { link },
