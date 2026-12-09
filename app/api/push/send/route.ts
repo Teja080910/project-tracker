@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
       title,
       body: body ?? '',
       link: link ?? '/app',
-      icon: '/icons/icon-192.png',
+      icon: '/icons/notification-192.png',
     });
 
     let sent = 0;
