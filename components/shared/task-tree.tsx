@@ -1,0 +1,81 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { TaskListRow } from '@/components/shared/task-list-row';
+import type { Task } from '@/lib/types';
+
+interface TaskTreeListProps {
+  tasks: Task[];
+  statusLabelFor?: (task: Task) => string | undefined;
+}
+
+/** Story -> Task -> Subtask tree based on task.parent_id. */
+export function TaskTreeList({ tasks, statusLabelFor }: TaskTreeListProps) {
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+
+  const { roots, childrenByParent } = useMemo(() => {
+    const ids = new Set(tasks.map((task) => task.id));
+    const children = new Map<string, Task[]>();
+    const rootTasks: Task[] = [];
+    for (const task of tasks) {
+      const parentId = task.parent_id ?? (task as unknown as { parentId?: string | null }).parentId ?? null;
+      if (parentId && ids.has(parentId)) {
+        const list = children.get(parentId) ?? [];
+        list.push(task);
+        children.set(parentId, list);
+      } else {
+        rootTasks.push(task);
+      }
+    }
+    return { roots: rootTasks, childrenByParent: children };
+  }, [tasks]);
+
+  const toggle = (id: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const renderNode = (task: Task, depth: number) => {
+    const children = childrenByParent.get(task.id) ?? [];
+    const isCollapsed = collapsed.has(task.id);
+
+    return (
+      <div key={task.id}>
+        <div
+          className={depth > 0 ? 'border-l border-border/60' : undefined}
+          style={depth > 0 ? { marginLeft: `${depth * 16}px` } : undefined}
+        >
+          <div className="flex items-center gap-0.5">
+            {children.length > 0 ? (
+              <button
+                type="button"
+                className="flex h-8 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
+                aria-label={isCollapsed ? `Expand ${task.title}` : `Collapse ${task.title}`}
+                onClick={() => toggle(task.id)}
+              >
+                {isCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+              </button>
+            ) : (
+              <span className="w-6 shrink-0" />
+            )}
+            <TaskListRow
+              task={task}
+              statusLabel={statusLabelFor?.(task)}
+              className="min-w-0 flex-1"
+            />
+          </div>
+        </div>
+        {!isCollapsed && children.length > 0 && (
+          <div>{children.map((child) => renderNode(child, depth + 1))}</div>
+        )}
+      </div>
+    );
+  };
+
+  return <div className="divide-y divide-border/60">{roots.map((task) => renderNode(task, 0))}</div>;
+}

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { Archive, ArchiveRestore, Flag, Loader2, MoreHorizontal, Pencil, Plus, Search } from 'lucide-react';
+import { Archive, ArchiveRestore, Flag, List, ListTree, Loader2, MoreHorizontal, Pencil, Plus, Search } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -39,6 +39,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { MultiSelect } from '@/components/shared/multi-select';
 import { PaginationControls } from '@/components/shared/pagination';
 import { TaskListHeader, TaskListRow } from '@/components/shared/task-list-row';
+import { TaskTreeList } from '@/components/shared/task-tree';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
 import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
@@ -104,6 +105,7 @@ export default function MilestoneDetailPage() {
   const [priorityFilters, setPriorityFilters] = useUrlArray('priority', [], ['page']);
   const [assigneeFilters, setAssigneeFilters] = useUrlArray('assignee', [], ['page']);
   const [page, setPage] = useUrlNumber('page');
+  const [taskLayout, setTaskLayout] = useState<'flat' | 'structured'>('flat');
 
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
   const [taskTitle, setTaskTitle] = useState('');
@@ -523,6 +525,28 @@ export default function MilestoneDetailPage() {
               searchPlaceholder="Search people..."
               className="w-full sm:w-40"
             />
+            <div className="col-span-2 inline-flex w-fit items-center rounded-lg border border-border bg-muted/30 p-0.5">
+              <Button
+                type="button"
+                variant={taskLayout === 'flat' ? 'secondary' : 'ghost'}
+                size="sm"
+                className="h-8 gap-1.5 px-2.5 text-xs"
+                onClick={() => setTaskLayout('flat')}
+              >
+                <List className="h-3.5 w-3.5" />
+                Unstructured
+              </Button>
+              <Button
+                type="button"
+                variant={taskLayout === 'structured' ? 'secondary' : 'ghost'}
+                size="sm"
+                className="h-8 gap-1.5 px-2.5 text-xs"
+                onClick={() => setTaskLayout('structured')}
+              >
+                <ListTree className="h-3.5 w-3.5" />
+                Structured
+              </Button>
+            </div>
           </div>
 
           {filtered.length === 0 ? (
@@ -535,6 +559,13 @@ export default function MilestoneDetailPage() {
                   : 'Try adjusting the filters.'
               }
             />
+          ) : taskLayout === 'structured' ? (
+            <div className="overflow-hidden rounded-lg border border-border/70">
+              <TaskTreeList
+                tasks={filtered}
+                statusLabelFor={(task) => getTaskStatusLabelForWorkstream(task.status, workstream.kind_key)}
+              />
+            </div>
           ) : (
             <div className="overflow-hidden rounded-lg border border-border/70">
               <TaskListHeader className="border-b border-border/70 bg-muted/30" />
@@ -550,7 +581,9 @@ export default function MilestoneDetailPage() {
             </div>
           )}
 
-          <PaginationControls page={page} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
+          {taskLayout === 'flat' && (
+            <PaginationControls page={page} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
+          )}
         </CardContent>
       </Card>
 
