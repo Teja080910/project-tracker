@@ -30,6 +30,10 @@ const config: CapacitorConfig = {
       resize: 'native',
       resizeOnFullScreen: true,
     },
+    LocalNotifications: {
+      smallIcon: 'ic_stat_notify',
+      iconColor: '#60a5fa',
+    },
   },
   android: {
     allowMixedContent: false,
