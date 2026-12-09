@@ -17,8 +17,8 @@ self.addEventListener('push', (event) => {
   const title = data.title || 'New notification';
   const options = {
     body: data.body || '',
-    icon: data.icon || '/icons/notification-192.png',
-    badge: '/icons/badge-blank.png',
+    icon: data.icon || '/icons/badge-blank.png',
+    badge: '/icons/badge-96.png',
     data: { link: data.link || '/app' },
     tag: data.tag || undefined,
     renotify: !!data.tag,
