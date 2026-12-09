@@ -85,7 +85,7 @@ export function Sidebar() {
 
   return (
     <aside className="hidden md:flex flex-col w-60 sidebar-bg shrink-0">
-      <div className="flex items-center gap-2.5 px-4 h-14 border-b border-sidebar-border">
+      <div className="flex h-14 shrink-0 items-center gap-2.5 px-4 border-b border-sidebar-border">
         {APP_LOGO_URL ? (
           <img src={APP_LOGO_URL} alt={APP_NAME} className="h-8 w-8 rounded-lg object-contain" />
         ) : (
@@ -100,7 +100,7 @@ export function Sidebar() {
         </div>
       </div>
 
-      <nav className="flex-1 px-2 py-3 space-y-0.5">
+      <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-0.5">
         {navItems
           .filter((item) => !item.adminOnly || isAdmin)
           .map((item) => {
@@ -126,7 +126,7 @@ export function Sidebar() {
                 <Icon className={cn('h-4 w-4 shrink-0 transition-all duration-200', isActive ? 'scale-110' : 'group-hover:scale-110')} />
                 <span>{item.label}</span>
                 {item.href === '/app/notifications' && unreadCount > 0 && (
-                  <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground tabular-nums">
+                  <span className="ml-auto flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground tabular-nums">
                     {unreadCount > 99 ? '99+' : unreadCount}
                   </span>
                 )}

@@ -36,7 +36,7 @@ import { UserAvatar } from '@/components/shared/user-avatar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { MultiSelect } from '@/components/shared/multi-select';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
-import { PriorityBadge, StatusBadge, TypeBadge } from '@/components/shared/badges';
+import { TaskListHeader, TaskListRow } from '@/components/shared/task-list-row';
 import {
   Select,
   SelectContent,
@@ -426,31 +426,28 @@ export default function WorkstreamDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 animate-fade-in-up sm:flex-row sm:items-start">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          <BackButton fallbackHref={`/app/projects/${projectSlug}/workstreams`} />
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <Layers3 className="h-5 w-5" />
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-2 animate-fade-in-up sm:gap-x-3">
+        <BackButton fallbackHref={`/app/projects/${projectSlug}/workstreams`} className="mt-0.5 shrink-0" />
+        <div className="flex min-w-0 items-start gap-2.5 sm:gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary sm:h-10 sm:w-10">
+            <Layers3 className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
           </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight">{workstream.name}</h1>
-              <Badge variant="secondary" className="text-[10px]">{getWorkstreamKindLabel(workstream.kind_key)}</Badge>
-              <Badge variant="outline" className={cn('text-[10px]', statusColor(workstream.status))}>
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+              <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl">{workstream.name}</h1>
+              <Badge variant="secondary" className="shrink-0 text-[10px]">{getWorkstreamKindLabel(workstream.kind_key)}</Badge>
+              <Badge variant="outline" className={cn('shrink-0 text-[10px]', statusColor(workstream.status))}>
                 {getWorkstreamStatusMeta(workstream.status).label}
               </Badge>
-              {workstream.archived_at && <Badge variant="outline" className="text-[10px]">Archived</Badge>}
+              {workstream.archived_at && <Badge variant="outline" className="shrink-0 text-[10px]">Archived</Badge>}
             </div>
-            {workstream.description && (
-              <p className="mt-1 text-sm text-muted-foreground">{workstream.description}</p>
-            )}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {canManage && (
+        {canManage ? (
+          <div className="shrink-0 justify-self-end">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-9 w-9">
+                <Button variant="ghost" size="icon" className="h-9 w-9" aria-label="Workstream actions">
                   <MoreHorizontal className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -469,15 +466,22 @@ export default function WorkstreamDetailPage() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-          )}
-        </div>
+          </div>
+        ) : (
+          <span />
+        )}
+        {workstream.description && (
+          <p className="col-span-full text-sm text-muted-foreground sm:col-start-2 sm:col-end-3">
+            {workstream.description}
+          </p>
+        )}
       </div>
 
       {/* Milestones / cycles */}
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between pb-2">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
           <CardTitle className="flex items-center gap-2 text-sm">
-            <Flag className="h-4 w-4" />
+            <Flag className="h-4 w-4 shrink-0" />
             Milestones ({milestones.length})
           </CardTitle>
           {canManage && (
@@ -487,15 +491,15 @@ export default function WorkstreamDetailPage() {
             </Button>
           )}
         </CardHeader>
-        <CardContent className="space-y-2">
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <div className="relative min-w-0 flex-1 sm:max-w-[220px]">
+        <CardContent className="space-y-2.5">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+            <div className="relative col-span-2 min-w-0 sm:w-[220px] sm:flex-1 sm:max-w-[220px]">
               <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 value={milestoneSearch}
                 onChange={(event) => setMilestoneSearch(event.target.value)}
                 placeholder="Search milestones..."
-                className="pl-8"
+                className="h-9 pl-8"
               />
             </div>
             <MultiSelect
@@ -526,6 +530,14 @@ export default function WorkstreamDetailPage() {
               const milestoneTasks = tasks.filter((task) => task.milestone_id === milestone.id);
               const done = milestoneTasks.filter((task) => task.status === 'released').length;
               const pct = milestoneTasks.length ? Math.round((done / milestoneTasks.length) * 100) : 0;
+              const dateRange =
+                milestone.start_date && milestone.due_date
+                  ? `${formatDate(milestone.start_date)} → ${formatDate(milestone.due_date)}`
+                  : milestone.due_date
+                    ? `Due ${formatDate(milestone.due_date)}`
+                    : milestone.start_date
+                      ? `Starts ${formatDate(milestone.start_date)}`
+                      : null;
               return (
                 <div
                   key={milestone.id}
@@ -536,43 +548,53 @@ export default function WorkstreamDetailPage() {
                     className="absolute inset-0 z-0 rounded-lg"
                     aria-label={`Open ${milestone.name}`}
                   />
-                  <div className="pointer-events-none relative z-10 flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-medium">{milestone.name}</p>
-                    <Badge variant="secondary" className="text-[10px]">
-                      {MILESTONE_KINDS.find((kind) => kind.value === milestone.kind)?.label ?? milestone.kind}
-                    </Badge>
-                    <Badge variant="outline" className="text-[10px]">
-                      {MILESTONE_STATUSES.find((status) => status.value === milestone.status)?.label ?? milestone.status}
-                    </Badge>
-                    {(milestone.start_date || milestone.due_date) && (
-                      <span className="text-[11px] text-muted-foreground">
-                        {formatDate(milestone.start_date)} → {formatDate(milestone.due_date)}
+                  <div className="pointer-events-none relative z-10 flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 sm:gap-2">
+                      <p className="min-w-0 truncate text-sm font-medium">{milestone.name}</p>
+                      <Badge variant="secondary" className="shrink-0 text-[10px]">
+                        {MILESTONE_KINDS.find((kind) => kind.value === milestone.kind)?.label ?? milestone.kind}
+                      </Badge>
+                      <Badge variant="outline" className="shrink-0 text-[10px]">
+                        {MILESTONE_STATUSES.find((status) => status.value === milestone.status)?.label ?? milestone.status}
+                      </Badge>
+                      {dateRange && (
+                        <span className="hidden text-[11px] text-muted-foreground sm:inline">
+                          {dateRange}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="hidden text-[11px] tabular-nums text-muted-foreground sm:inline">
+                        {done}/{milestoneTasks.length} done · {pct}%
                       </span>
-                    )}
-                    <span className="ml-auto text-[11px] text-muted-foreground">
+                      {canManage && (
+                        <div className="pointer-events-auto">
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button variant="ghost" size="icon" className="-mr-1 -mt-0.5 h-7 w-7 shrink-0 sm:mt-0" aria-label={`Actions for ${milestone.name}`}>
+                                <MoreHorizontal className="h-4 w-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem onClick={() => openMilestoneEdit(milestone)}>
+                                <Pencil className="mr-2 h-4 w-4" />
+                                Edit milestone
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => setMilestoneArchiveTarget(milestone)}>
+                                <Archive className="mr-2 h-4 w-4" />
+                                Archive milestone
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="pointer-events-none relative z-10 mt-1.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground sm:hidden">
+                    <span>{dateRange ?? 'No dates set'}</span>
+                    <span className="ml-auto shrink-0 tabular-nums">
                       {done}/{milestoneTasks.length} done · {pct}%
                     </span>
-                    {canManage && (
-                      <div className="pointer-events-auto">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0">
-                              <MoreHorizontal className="h-4 w-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem onClick={() => openMilestoneEdit(milestone)}>
-                              <Pencil className="mr-2 h-4 w-4" />
-                              Edit milestone
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => setMilestoneArchiveTarget(milestone)}>
-                              <Archive className="mr-2 h-4 w-4" />
-                              Archive milestone
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-                    )}
                   </div>
                   <Progress value={pct} className="pointer-events-none relative z-10 mt-2 h-1.5" />
                 </div>
@@ -590,35 +612,28 @@ export default function WorkstreamDetailPage() {
               Tasks without a milestone ({tasksOutsideMilestones.length})
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-1">
-            <p className="pb-1 text-xs text-muted-foreground">
+          <CardContent className="space-y-3">
+            <p className="text-xs text-muted-foreground">
               Assigned to this workstream but not to an active milestone. Open a task to assign one.
             </p>
-            {tasksOutsideMilestones.map((task) => (
-              <Link
-                key={task.id}
-                href={`/app/tasks/${task.number}`}
-                className="flex flex-wrap items-center gap-2 rounded-lg border border-transparent px-3 py-2.5 transition-all duration-200 hover:border-border hover:bg-secondary/50 hover:shadow-soft sm:gap-3 sm:py-2"
-              >
-                <TypeBadge type={task.type} />
-                <span className="shrink-0 text-xs text-muted-foreground">#{task.number}</span>
-                <span className="order-first basis-full truncate text-sm sm:order-none sm:flex-1 sm:basis-auto">
-                  {task.title}
-                </span>
-                <PriorityBadge priority={task.priority} />
-                {task.assignee && <UserAvatar profile={task.assignee} className="hidden h-6 w-6 sm:block" />}
-                <StatusBadge
-                  status={task.status}
-                  label={getTaskStatusLabelForWorkstream(task.status, workstream.kind_key)}
-                />
-              </Link>
-            ))}
+            <div className="overflow-hidden rounded-lg border border-border/70">
+              <TaskListHeader className="border-b border-border/70 bg-muted/30" />
+              <div className="divide-y divide-border/60">
+                {tasksOutsideMilestones.map((task) => (
+                  <TaskListRow
+                    key={task.id}
+                    task={task}
+                    statusLabel={getTaskStatusLabelForWorkstream(task.status, workstream.kind_key)}
+                  />
+                ))}
+              </div>
+            </div>
           </CardContent>
         </Card>
       )}
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between pb-2">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-2">
           <CardTitle className="flex items-center gap-2 text-sm">
             <Users className="h-4 w-4" />
             Members ({members.length})
@@ -635,15 +650,20 @@ export default function WorkstreamDetailPage() {
             <p className="py-4 text-center text-xs text-muted-foreground">No one assigned to this workstream yet.</p>
           ) : (
             members.map((member) => (
-              <div key={member.id} className="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-accent/40">
-                <UserAvatar profile={member.profile} className="h-7 w-7" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-medium">{member.profile?.full_name ?? member.profile?.email ?? 'User'}</p>
-                  <p className="truncate text-[11px] text-muted-foreground">{member.profile?.email}</p>
+              <div
+                key={member.id}
+                className="flex flex-col gap-2 rounded-md px-2 py-2 hover:bg-accent/40 sm:flex-row sm:items-center sm:gap-3"
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <UserAvatar profile={member.profile} className="h-7 w-7 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-medium">{member.profile?.full_name ?? member.profile?.email ?? 'User'}</p>
+                    <p className="truncate text-[11px] text-muted-foreground">{member.profile?.email}</p>
+                  </div>
                 </div>
                 {canManage ? (
                   <Select value={member.role} onValueChange={(value) => changeMemberRole(member.id, value)}>
-                    <SelectTrigger className="h-8 w-32 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="h-8 w-full text-xs sm:w-32"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {(memberRoles.some((role) => role.value === member.role)
                         ? memberRoles
@@ -654,7 +674,7 @@ export default function WorkstreamDetailPage() {
                     </SelectContent>
                   </Select>
                 ) : (
-                  <Badge variant="outline" className="text-[10px]">{getRoleLabel(member.role)}</Badge>
+                  <Badge variant="outline" className="self-start text-[10px] sm:self-auto">{getRoleLabel(member.role)}</Badge>
                 )}
               </div>
             ))

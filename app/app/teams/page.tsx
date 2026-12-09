@@ -117,7 +117,7 @@ export default function TeamsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between animate-fade-in-up">
+      <div className="flex flex-wrap items-center justify-between gap-3 animate-fade-in-up">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Teams</h1>
           <p className="text-sm text-muted-foreground mt-1">
@@ -199,28 +199,28 @@ export default function TeamsPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
           {filtered.map((team, i) => {
             const role = access?.roles.get(team.id);
             return (
-              <Link key={team.id} href={`/app/teams/${team.slug}`}>
+              <Link key={team.id} href={`/app/teams/${team.slug}`} className="block">
                 <Card className={`card-hover h-full animate-fade-in-up stagger-${Math.min(i + 1, 7)}`}>
-                  <CardContent className="p-5">
-                    <div className="flex items-start justify-between gap-3 mb-3">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <CardContent className="flex h-full flex-col p-4 sm:p-5">
+                    <div className="flex items-start justify-between gap-3 mb-2.5 sm:mb-3">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                         <UsersRound className="h-4 w-4" />
                       </div>
                       {role && (
-                        <Badge variant="outline" className="text-[10px]">
+                        <Badge variant="outline" className="shrink-0 text-[10px]">
                           {role === 'owner' ? 'Team Owner' : getRoleLabel(role)}
                         </Badge>
                       )}
                     </div>
                     <h3 className="font-semibold text-sm mb-1">{team.name}</h3>
                     {team.description && (
-                      <p className="text-xs text-muted-foreground line-clamp-2 mb-3">{team.description}</p>
+                      <p className="text-xs text-muted-foreground line-clamp-2 mb-2.5 sm:mb-3">{team.description}</p>
                     )}
-                    <div className="flex items-center gap-3 text-xs text-muted-foreground mt-auto">
+                    <div className="flex items-center gap-3 pt-1 text-xs text-muted-foreground mt-auto">
                       <span className="flex items-center gap-1">
                         <UsersRound className="h-3 w-3" />
                         {counts.members[team.id] ?? 0} members

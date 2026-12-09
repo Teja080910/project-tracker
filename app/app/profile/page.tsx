@@ -175,7 +175,7 @@ export default function ProfilePage() {
   };
 
   return (
-    <div className="max-w-2xl space-y-6">
+    <div className="space-y-6">
       <div className="animate-fade-in-up">
         <h1 className="text-2xl font-semibold tracking-tight">Profile</h1>
         <p className="text-sm text-muted-foreground mt-1">Manage your personal information</p>
@@ -290,7 +290,7 @@ export default function ProfilePage() {
 
           {newToken && (
             <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 space-y-2">
-              <p className="text-sm font-medium">Copy your token now — it won't be shown again:</p>
+              <p className="text-sm font-medium">Copy your token now — it won&apos;t be shown again:</p>
               <div className="flex items-center gap-2">
                 <code className="flex-1 text-xs break-all rounded bg-muted px-2 py-1.5">{newToken}</code>
                 <Button

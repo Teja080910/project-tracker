@@ -293,7 +293,7 @@ function NotificationsContent() {
             updateParams({ read: v });
           }}
         >
-          <SelectTrigger className="w-36 h-9 text-sm">
+          <SelectTrigger className="w-full sm:w-36 h-9 text-sm">
             <SelectValue placeholder="Read status" />
           </SelectTrigger>
           <SelectContent>
@@ -310,7 +310,7 @@ function NotificationsContent() {
             updateParams({ priority: v });
           }}
         >
-          <SelectTrigger className="w-36 h-9 text-sm">
+          <SelectTrigger className="w-full sm:w-36 h-9 text-sm">
             <SelectValue placeholder="Priority" />
           </SelectTrigger>
           <SelectContent>
@@ -328,7 +328,7 @@ function NotificationsContent() {
             updateParams({ type: v });
           }}
         >
-          <SelectTrigger className="w-40 h-9 text-sm">
+          <SelectTrigger className="w-full sm:w-40 h-9 text-sm">
             <SelectValue placeholder="Type" />
           </SelectTrigger>
           <SelectContent>

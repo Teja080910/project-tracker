@@ -208,7 +208,7 @@ export default function NewProjectPage() {
 
   if (authLoading) {
     return (
-      <div className="max-w-3xl space-y-4">
+      <div className="space-y-4">
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-96" />
       </div>
@@ -226,7 +226,7 @@ export default function NewProjectPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="space-y-6">
       <div className="flex items-center gap-3 animate-fade-in-up">
         <BackButton fallbackHref="/app/teams" />
         <div>

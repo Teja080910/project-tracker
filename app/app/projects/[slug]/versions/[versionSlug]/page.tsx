@@ -635,7 +635,7 @@ function VersionDetailContent() {
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 min-w-0">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                <Tag className="h-4.5 w-4.5" />
+                <Tag className="h-[18px] w-[18px]" />
               </div>
               <h1 className="text-xl sm:text-2xl font-semibold tracking-tight truncate">{version.name}</h1>
               <Badge

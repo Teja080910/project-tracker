@@ -154,7 +154,7 @@ export default function CalendarPage() {
                       <span>{date.getDate()}</span>
                       {dayTasks.length > 0 && (
                         <span
-                          className={`mt-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold ${
+                          className={`mt-0.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full px-1 text-[9px] font-bold ${
                             isSelected
                               ? 'bg-primary-foreground text-primary'
                               : 'bg-primary text-primary-foreground'

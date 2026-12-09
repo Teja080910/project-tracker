@@ -50,8 +50,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     }
   }, [loading, user, profile, router, pathname]);
 
-  // Task detail page is a dense chat + properties layout: give it the full
-  // available width instead of squeezing it into a fixed max-w-6xl box.
+  // Task detail page is a dense chat + properties layout. It still needs the
+  // flex column behavior on top of the full-width app content area.
   const isTaskDetail = useMemo(
     () => /\/app\/tasks\/[^/]+/.test(pathname ?? ''),
     [pathname]
@@ -82,17 +82,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   if (profile?.disabled) return null;
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
+    <div className="flex h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-background">
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Topbar />
         <main className="flex-1 overflow-y-auto overflow-x-hidden dashboard-bg pb-[env(safe-area-inset-bottom)]">
           <div
             className={cn(
-              'mx-auto w-full min-w-0 px-4 md:px-6 py-6 animate-fade-in',
-              isTaskDetail
-                ? 'max-w-[1600px] xl:flex xl:h-full xl:min-h-0 xl:flex-col'
-                : 'container max-w-6xl'
+              'w-full min-w-0 px-4 md:px-6 py-6 animate-fade-in',
+              isTaskDetail && 'xl:flex xl:h-full xl:min-h-0 xl:flex-col'
             )}
           >
             <PushPrompt />

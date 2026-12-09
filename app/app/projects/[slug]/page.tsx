@@ -47,7 +47,7 @@ import {
   DialogClose,
 } from '@/components/ui/dialog';
 import { BackButton } from '@/components/shared/back-button';
-import { PriorityBadge, StatusBadge, TypeBadge } from '@/components/shared/badges';
+import { TaskListHeader, TaskListRow } from '@/components/shared/task-list-row';
 import { UserAvatar } from '@/components/shared/user-avatar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
@@ -589,7 +589,7 @@ export default function ProjectDetailPage() {
           <BackButton fallbackHref={project.team?.slug ? `/app/teams/${project.team.slug}` : '/app/teams'} />
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <FolderKanban className="h-4.5 w-4.5" />
+              <FolderKanban className="h-[18px] w-[18px]" />
             </div>
             <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl">{project.name}</h1>
             <Badge variant="outline" className="text-xs">{statusMeta.label}</Badge>
@@ -635,7 +635,7 @@ export default function ProjectDetailPage() {
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <FolderKanban className="h-4.5 w-4.5" />
+              <FolderKanban className="h-[18px] w-[18px]" />
             </div>
             <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl">{project.name}</h1>
             <Badge
@@ -932,26 +932,18 @@ export default function ProjectDetailPage() {
             Tasks outside workstreams ({outsideTasks.length})
           </h3>
           <Card>
-            <CardContent className="space-y-1 pt-4">
-              <p className="pb-1 text-xs text-muted-foreground">
+            <CardContent className="space-y-3 pt-4">
+              <p className="text-xs text-muted-foreground">
                 These tasks are not in a workstream yet. Open one to move it into a workstream and milestone.
               </p>
-              {outsideTasks.map((task) => (
-                <Link
-                  key={task.id}
-                  href={`/app/tasks/${task.number}`}
-                  className="flex flex-wrap items-center gap-2 rounded-lg border border-transparent px-3 py-2.5 transition-all duration-200 hover:border-border hover:bg-secondary/50 hover:shadow-soft sm:gap-3 sm:py-2"
-                >
-                  <TypeBadge type={task.type} />
-                  <span className="shrink-0 text-xs text-muted-foreground">#{task.number}</span>
-                  <span className="order-first basis-full truncate text-sm sm:order-none sm:flex-1 sm:basis-auto">
-                    {task.title}
-                  </span>
-                  <PriorityBadge priority={task.priority} />
-                  {task.assignee && <UserAvatar profile={task.assignee} className="hidden h-6 w-6 sm:block" />}
-                  <StatusBadge status={task.status} />
-                </Link>
-              ))}
+              <div className="overflow-hidden rounded-lg border border-border/70">
+                <TaskListHeader className="border-b border-border/70 bg-muted/30" />
+                <div className="divide-y divide-border/60">
+                  {outsideTasks.map((task) => (
+                    <TaskListRow key={task.id} task={task} />
+                  ))}
+                </div>
+              </div>
             </CardContent>
           </Card>
         </div>
@@ -1087,22 +1079,24 @@ export default function ProjectDetailPage() {
             {members.map((member: any) => (
               <div
                 key={member.id}
-                className="flex items-center gap-3 px-3 py-2 rounded-md border border-border"
+                className="flex flex-col gap-2.5 px-3 py-2.5 rounded-md border border-border sm:flex-row sm:items-center sm:gap-3 sm:py-2"
               >
-                <UserAvatar profile={member.profile} className="h-8 w-8" />
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">
-                    {member.profile?.full_name ?? member.profile?.email}
-                  </p>
-                  <p className="text-xs text-muted-foreground truncate">{member.profile?.email}</p>
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <UserAvatar profile={member.profile} className="h-8 w-8 shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium truncate">
+                      {member.profile?.full_name ?? member.profile?.email}
+                    </p>
+                    <p className="text-xs text-muted-foreground truncate">{member.profile?.email}</p>
+                  </div>
                 </div>
                 {canManage ? (
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 sm:shrink-0">
                     <Select
                       value={member.role}
                       onValueChange={(v) => updateMemberRole(member.id, v)}
                     >
-                      <SelectTrigger className="h-8 w-36 text-xs">
+                      <SelectTrigger className="h-8 flex-1 sm:flex-none sm:w-36 text-xs">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -1114,14 +1108,14 @@ export default function ProjectDetailPage() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                      className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
                       onClick={() => setRemoveMemberTarget(member)}
                     >
                       <X className="h-4 w-4" />
                     </Button>
                   </div>
                 ) : (
-                  <Badge variant="outline" className="text-xs">
+                  <Badge variant="outline" className="self-start text-xs sm:self-auto">
                     {getRoleLabel(member.role)}
                   </Badge>
                 )}

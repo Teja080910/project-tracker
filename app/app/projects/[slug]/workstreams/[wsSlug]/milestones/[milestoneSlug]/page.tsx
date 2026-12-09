@@ -38,8 +38,7 @@ import { BackButton } from '@/components/shared/back-button';
 import { EmptyState } from '@/components/shared/empty-state';
 import { MultiSelect } from '@/components/shared/multi-select';
 import { PaginationControls } from '@/components/shared/pagination';
-import { PriorityBadge, StatusBadge, TypeBadge } from '@/components/shared/badges';
-import { UserAvatar } from '@/components/shared/user-avatar';
+import { TaskListHeader, TaskListRow } from '@/components/shared/task-list-row';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
 import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
@@ -368,79 +367,121 @@ export default function MilestoneDetailPage() {
   return (
     <div className="space-y-6">
       <Card>
-        <CardContent className="space-y-3 p-5">
+        <CardContent className="space-y-3 p-4 sm:p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex min-w-0 items-center gap-3">
-              <BackButton fallbackHref={backHref} />
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                <Flag className="h-5 w-5" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="truncate text-xl font-semibold tracking-tight sm:text-2xl">{milestone.name}</h1>
-                  <Badge variant="secondary" className="text-[10px]">{getMilestoneKindLabel(milestone.kind)}</Badge>
-                  <Badge variant="outline" className="text-[10px]">{getMilestoneStatusLabel(milestone.status)}</Badge>
-                  {milestone.archived_at && <Badge variant="outline" className="text-[10px]">Archived</Badge>}
+            <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-1 sm:flex sm:min-w-0 sm:flex-1 sm:items-center sm:gap-3">
+              <BackButton fallbackHref={backHref} className="mt-0.5 shrink-0 sm:mt-0" />
+              <div className="flex min-w-0 items-start gap-2.5 sm:items-center sm:gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary sm:h-10 sm:w-10">
+                  <Flag className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
                 </div>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {workstream.name} · {project.name}
-                </p>
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+                    <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl">{milestone.name}</h1>
+                    <Badge variant="secondary" className="shrink-0 text-[10px]">{getMilestoneKindLabel(milestone.kind)}</Badge>
+                    <Badge variant="outline" className="shrink-0 text-[10px]">{getMilestoneStatusLabel(milestone.status)}</Badge>
+                    {milestone.archived_at && <Badge variant="outline" className="shrink-0 text-[10px]">Archived</Badge>}
+                  </div>
+                  <p className="mt-1 hidden truncate text-sm text-muted-foreground sm:block">
+                    {workstream.name} · {project.name}
+                  </p>
+                </div>
               </div>
+              {canManage ? (
+                <div className="shrink-0 justify-self-end sm:hidden">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon" className="h-9 w-9" aria-label="Milestone actions">
+                        <MoreHorizontal className="h-4 w-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={openEdit}>
+                        <Pencil className="mr-2 h-4 w-4" />
+                        Edit milestone
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => setArchived(!milestone.archived_at)}>
+                        {milestone.archived_at ? (
+                          <ArchiveRestore className="mr-2 h-4 w-4" />
+                        ) : (
+                          <Archive className="mr-2 h-4 w-4" />
+                        )}
+                        {milestone.archived_at ? 'Restore milestone' : 'Archive milestone'}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              ) : (
+                <span className="sm:hidden" />
+              )}
+              <p className="col-span-full truncate text-xs text-muted-foreground sm:hidden">
+                {workstream.name} · {project.name}
+              </p>
             </div>
-            <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" asChild>
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:items-center">
+              <Button variant="outline" size="sm" className="w-full sm:w-auto" asChild>
                 <Link href={backHref}>Open workstream</Link>
               </Button>
-              <Button size="sm" onClick={() => setTaskDialogOpen(true)}>
+              <Button size="sm" className="w-full sm:w-auto" onClick={() => setTaskDialogOpen(true)}>
                 <Plus className="mr-1.5 h-4 w-4" />
                 Add task
               </Button>
               {canManage && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" className="h-9 w-9">
-                      <MoreHorizontal className="h-4 w-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={openEdit}>
-                      <Pencil className="mr-2 h-4 w-4" />
-                      Edit milestone
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setArchived(!milestone.archived_at)}>
-                      {milestone.archived_at ? (
-                        <ArchiveRestore className="mr-2 h-4 w-4" />
-                      ) : (
-                        <Archive className="mr-2 h-4 w-4" />
-                      )}
-                      {milestone.archived_at ? 'Restore milestone' : 'Archive milestone'}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                <div className="hidden sm:block">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon" className="h-9 w-9" aria-label="Milestone actions">
+                        <MoreHorizontal className="h-4 w-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={openEdit}>
+                        <Pencil className="mr-2 h-4 w-4" />
+                        Edit milestone
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => setArchived(!milestone.archived_at)}>
+                        {milestone.archived_at ? (
+                          <ArchiveRestore className="mr-2 h-4 w-4" />
+                        ) : (
+                          <Archive className="mr-2 h-4 w-4" />
+                        )}
+                        {milestone.archived_at ? 'Restore milestone' : 'Archive milestone'}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
               )}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-            <span>{formatDate(milestone.start_date)} → {formatDate(milestone.due_date)}</span>
-            <span>{doneCount} of {tasks.length} completed · {progress}%</span>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground sm:justify-start">
+            {(milestone.start_date || milestone.due_date) && (
+              <span>
+                {milestone.start_date && milestone.due_date
+                  ? `${formatDate(milestone.start_date)} → ${formatDate(milestone.due_date)}`
+                  : milestone.due_date
+                    ? `Due ${formatDate(milestone.due_date)}`
+                    : `Starts ${formatDate(milestone.start_date)}`}
+              </span>
+            )}
+            <span className="tabular-nums">{doneCount} of {tasks.length} completed · {progress}%</span>
           </div>
           <Progress value={progress} className="h-1.5" />
         </CardContent>
       </Card>
 
       <Card>
-        <CardHeader className="pb-2">
+        <CardHeader className="px-4 pb-2 sm:px-6">
           <CardTitle className="text-sm">Tasks ({tasks.length})</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <div className="relative min-w-0 flex-1 sm:max-w-[220px]">
+        <CardContent className="space-y-3 px-4 sm:px-6">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+            <div className="relative col-span-2 min-w-0 sm:w-[220px] sm:flex-1 sm:max-w-[240px]">
               <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search tasks..."
-                className="pl-8"
+                className="h-9 pl-8"
               />
             </div>
             <MultiSelect
@@ -495,26 +536,17 @@ export default function MilestoneDetailPage() {
               }
             />
           ) : (
-            <div className="space-y-1">
-              {pageItems.map((task) => (
-                <Link
-                  key={task.id}
-                  href={`/app/tasks/${task.number}`}
-                  className="flex flex-wrap items-center gap-2 rounded-lg border border-transparent px-3 py-2.5 transition-all duration-200 hover:border-border hover:bg-secondary/50 hover:shadow-soft sm:gap-3 sm:py-2"
-                >
-                  <TypeBadge type={task.type} />
-                  <span className="shrink-0 text-xs text-muted-foreground">#{task.number}</span>
-                  <span className="order-first basis-full truncate text-sm sm:order-none sm:flex-1 sm:basis-auto">
-                    {task.title}
-                  </span>
-                  <PriorityBadge priority={task.priority} />
-                  {task.assignee && <UserAvatar profile={task.assignee} className="hidden h-6 w-6 sm:block" />}
-                  <StatusBadge
-                    status={task.status}
-                    label={getTaskStatusLabelForWorkstream(task.status, workstream.kind_key)}
+            <div className="overflow-hidden rounded-lg border border-border/70">
+              <TaskListHeader className="border-b border-border/70 bg-muted/30" />
+              <div className="divide-y divide-border/60">
+                {pageItems.map((task) => (
+                  <TaskListRow
+                    key={task.id}
+                    task={task}
+                    statusLabel={getTaskStatusLabelForWorkstream(task.status, workstream.kind_key)}
                   />
-                </Link>
-              ))}
+                ))}
+              </div>
             </div>
           )}
 

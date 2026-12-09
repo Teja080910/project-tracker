@@ -22,20 +22,20 @@ export function ProjectCard({ project, index = 0 }: { project: Project; index?: 
   return (
     <Link href={`/app/projects/${project.slug}`} className="block">
       <Card className={cn('card-hover h-full animate-fade-in-up', `stagger-${Math.min(index + 1, 7)}`)}>
-        <CardContent className="flex h-full flex-col p-5">
-          <div className="flex items-start justify-between gap-3 mb-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+        <CardContent className="flex h-full flex-col p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-3 mb-2.5 sm:mb-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <FolderKanban className="h-4 w-4" />
             </div>
-            <Badge variant="outline" className={cn('text-[10px]', STATUS_COLORS[statusMeta.color])}>
+            <Badge variant="outline" className={cn('shrink-0 text-[10px]', STATUS_COLORS[statusMeta.color])}>
               {statusMeta.label}
             </Badge>
           </div>
           <h3 className="font-semibold text-sm mb-1">{project.name}</h3>
           {project.description && (
-            <p className="text-xs text-muted-foreground line-clamp-2 mb-3">{project.description}</p>
+            <p className="text-xs text-muted-foreground line-clamp-2 mb-2.5 sm:mb-3">{project.description}</p>
           )}
-          <div className="mt-auto flex items-center gap-3 pt-3 text-xs text-muted-foreground">
+          <div className="mt-auto flex items-center gap-3 pt-2.5 sm:pt-3 text-xs text-muted-foreground">
             <span className="truncate">
               {project.client_name ? `Client: ${project.client_name}` : 'Internal'}
             </span>

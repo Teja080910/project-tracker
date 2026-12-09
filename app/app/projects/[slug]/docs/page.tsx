@@ -383,7 +383,7 @@ function ProjectDocsContent() {
           <BackButton fallbackHref={`/app/projects/${projectSlug}`} />
           <div className="flex min-w-0 items-center gap-2">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <BookOpen className="h-4.5 w-4.5" />
+              <BookOpen className="h-[18px] w-[18px]" />
             </div>
             <div className="min-w-0">
               <h1 className="truncate text-xl font-semibold tracking-tight sm:text-2xl">Docs</h1>

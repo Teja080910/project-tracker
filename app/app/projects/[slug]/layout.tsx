@@ -34,15 +34,15 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
     <div className="space-y-6">
       <div className="flex items-center gap-3 animate-fade-in-up">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <FolderKanban className="h-4.5 w-4.5" />
+          <FolderKanban className="h-[18px] w-[18px]" />
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Project</p>
           {loading ? (
             <Skeleton className="mt-1 h-5 w-48" />
           ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-lg font-semibold tracking-tight">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight">
                 {project?.name ?? 'Project not found'}
               </h1>
               {project && (

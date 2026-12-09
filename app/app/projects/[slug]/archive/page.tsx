@@ -184,19 +184,21 @@ export default function ArchivePage() {
     <div className="space-y-6">
       <div className="flex items-center gap-3 animate-fade-in-up">
         <BackButton fallbackHref={`/app/projects/${projectSlug}`} />
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Archive</h1>
-          <p className="text-sm text-muted-foreground">{project.name} · {total} archived item{total === 1 ? '' : 's'}</p>
+        <div className="min-w-0 flex-1">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Archive</h1>
+          <p className="truncate text-xs text-muted-foreground sm:text-sm">
+            {project.name} · {total} archived item{total === 1 ? '' : 's'}
+          </p>
         </div>
       </div>
 
       <Tabs defaultValue="workstreams">
-        <TabsList className="flex w-full flex-wrap justify-start">
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 sm:flex sm:flex-wrap sm:justify-start">
           {tabs.map((tab) => (
-            <TabsTrigger key={tab.key} value={tab.key} className="text-xs">
-              <tab.icon className="mr-1.5 h-3.5 w-3.5" />
-              {tab.label}
-              <Badge variant="secondary" className="ml-1.5 text-[10px]">{groups[tab.key]?.length ?? 0}</Badge>
+            <TabsTrigger key={tab.key} value={tab.key} className="justify-center text-xs sm:justify-start">
+              <tab.icon className="mr-1.5 h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{tab.label}</span>
+              <Badge variant="secondary" className="ml-1.5 shrink-0 text-[10px]">{groups[tab.key]?.length ?? 0}</Badge>
             </TabsTrigger>
           ))}
         </TabsList>
@@ -212,41 +214,47 @@ export default function ArchivePage() {
                       <div
                         key={`${tab.key}-${row.id}`}
                         className={cn(
-                          'flex items-center gap-3 rounded-md px-2 py-2.5 transition-colors',
+                          'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md px-2 py-2.5 transition-colors sm:flex-nowrap',
                           row.href && 'cursor-pointer hover:bg-accent/40'
                         )}
                         onClick={() => {
                           if (row.href) router.push(row.href);
                         }}
                       >
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-muted-foreground">
-                          <tab.icon className="h-3.5 w-3.5" />
+                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-muted-foreground">
+                            <tab.icon className="h-3.5 w-3.5" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium">{row.title}</p>
+                            <p className="truncate text-[11px] text-muted-foreground">
+                              {row.subtitle ? `${row.subtitle} · ` : ''}Archived {formatDate(row.archived_at)}
+                            </p>
+                          </div>
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium">{row.title}</p>
-                          <p className="truncate text-[11px] text-muted-foreground">
-                            {row.subtitle ? `${row.subtitle} · ` : ''}Archived {formatDate(row.archived_at)}
-                          </p>
-                        </div>
-                        {row.badge && <Badge variant="outline" className={cn('text-[10px]')}>{row.badge}</Badge>}
-                        {canManage && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-7 shrink-0 text-xs"
-                            disabled={restoring === row.id}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              restore(tab.key === 'workstreams' ? 'workstreams' : tab.key === 'tasks' ? 'tasks' : tab.key === 'docs' ? 'project_docs' : 'project_assets', row.id);
-                            }}
-                          >
-                            {restoring === row.id ? (
-                              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                        {(row.badge || canManage) && (
+                          <div className="flex shrink-0 items-center gap-2 pl-11 sm:pl-0">
+                            {row.badge && <Badge variant="outline" className={cn('text-[10px]')}>{row.badge}</Badge>}
+                            {canManage && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-7 shrink-0 text-xs"
+                                disabled={restoring === row.id}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  restore(tab.key === 'workstreams' ? 'workstreams' : tab.key === 'tasks' ? 'tasks' : tab.key === 'docs' ? 'project_docs' : 'project_assets', row.id);
+                                }}
+                              >
+                                {restoring === row.id ? (
+                                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                                )}
+                                Restore
+                              </Button>
                             )}
-                            Restore
-                          </Button>
+                          </div>
                         )}
                       </div>
                     ))}

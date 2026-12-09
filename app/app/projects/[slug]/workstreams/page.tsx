@@ -378,14 +378,14 @@ export default function WorkstreamsPage() {
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative min-w-52 flex-1">
+      <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+        <div className="relative col-span-2 w-full sm:w-auto sm:min-w-[13rem] sm:flex-1">
           <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             placeholder="Search workstreams..."
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            className="pl-9"
+            className="h-9 pl-9"
           />
         </div>
         <MultiSelect

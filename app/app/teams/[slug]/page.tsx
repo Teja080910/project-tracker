@@ -315,29 +315,24 @@ export default function TeamDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start gap-2 animate-fade-in-up sm:items-center sm:gap-3">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1.5 animate-fade-in-up sm:gap-x-3">
         <BackButton fallbackHref="/app/teams" />
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <UsersRound className="h-4 w-4" />
-            </div>
-            <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl">{team.name}</h1>
-            {isOwner && <Badge variant="outline" className="text-[10px]">Owner</Badge>}
-            {!isOwner && access?.roles.get(team.id) && (
-              <Badge variant="outline" className="text-[10px]">
-                {getRoleLabel(access.roles.get(team.id)!)}
-              </Badge>
-            )}
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <UsersRound className="h-4 w-4" />
           </div>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Created {formatDate(team.created_at)} · {members.length} members · {projects.length} projects
-          </p>
+          <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl">{team.name}</h1>
+          {isOwner && <Badge variant="outline" className="shrink-0 text-[10px]">Owner</Badge>}
+          {!isOwner && access?.roles.get(team.id) && (
+            <Badge variant="outline" className="shrink-0 text-[10px]">
+              {getRoleLabel(access.roles.get(team.id)!)}
+            </Badge>
+          )}
         </div>
-        {canManage && (
+        {canManage ? (
           <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
             <DialogTrigger asChild>
-              <Button variant="outline" size="sm" className="shrink-0 px-2.5 sm:px-3">
+              <Button variant="outline" size="sm" className="shrink-0 justify-self-end px-2.5 sm:px-3" aria-label="Team settings">
                 <Settings className="h-4 w-4 sm:mr-2" />
                 <span className="hidden sm:inline">Settings</span>
               </Button>
@@ -374,7 +369,12 @@ export default function TeamDetailPage() {
               </div>
             </DialogContent>
           </Dialog>
+        ) : (
+          <span />
         )}
+        <p className="col-span-full text-xs text-muted-foreground sm:col-start-2 sm:col-end-3 sm:text-sm">
+          Created {formatDate(team.created_at)} · {members.length} members · {projects.length} projects
+        </p>
       </div>
 
       {team.description && (
@@ -405,7 +405,7 @@ export default function TeamDetailPage() {
                     <label className="text-sm font-medium">Description</label>
                     <Textarea value={projectDescription} onChange={(e) => setProjectDescription(e.target.value)} rows={3} />
                   </div>
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <label className="text-sm font-medium">Client Name</label>
                       <Input value={projectClient} onChange={(e) => setProjectClient(e.target.value)} />
@@ -448,7 +448,7 @@ export default function TeamDetailPage() {
             </CardContent>
           </Card>
         ) : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
             {projects.map((project, i) => (
               <ProjectCard key={project.id} project={project} index={i} />
             ))}
@@ -545,16 +545,21 @@ export default function TeamDetailPage() {
             <Badge variant="outline" className="text-xs">Owner</Badge>
           </div>
           {members.map((member) => (
-            <div key={member.id} className="flex items-center gap-3 px-3 py-2 rounded-md border border-border">
-              <UserAvatar profile={member.profile} className="h-8 w-8" />
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium truncate">{member.profile?.full_name ?? member.profile?.email}</p>
-                <p className="text-xs text-muted-foreground truncate">{member.profile?.email}</p>
+            <div
+              key={member.id}
+              className="flex flex-col gap-2.5 px-3 py-2.5 rounded-md border border-border sm:flex-row sm:items-center sm:gap-3 sm:py-2"
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <UserAvatar profile={member.profile} className="h-8 w-8 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium truncate">{member.profile?.full_name ?? member.profile?.email}</p>
+                  <p className="text-xs text-muted-foreground truncate">{member.profile?.email}</p>
+                </div>
               </div>
               {canManage ? (
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 sm:shrink-0">
                   <Select value={member.role} onValueChange={(value) => updateMemberRole(member.id, value as TeamRole)}>
-                    <SelectTrigger className="h-8 w-36 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="h-8 flex-1 sm:flex-none sm:w-36 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {TEAM_ROLES.map((role) => (
                         <SelectItem key={role.value} value={role.value}>{role.label}</SelectItem>
@@ -564,14 +569,14 @@ export default function TeamDetailPage() {
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                    className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
                     onClick={() => setRemoveMemberTarget(member)}
                   >
                     <X className="h-4 w-4" />
                   </Button>
                 </div>
               ) : (
-                <Badge variant="outline" className="text-xs">{getRoleLabel(member.role)}</Badge>
+                <Badge variant="outline" className="self-start text-xs sm:self-auto">{getRoleLabel(member.role)}</Badge>
               )}
             </div>
           ))}

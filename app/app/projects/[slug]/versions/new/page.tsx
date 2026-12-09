@@ -100,7 +100,7 @@ export default function NewVersionPage() {
 
   if (checking) {
     return (
-      <div className="max-w-2xl space-y-6">
+      <div className="space-y-6">
         <div className="flex items-center gap-3 animate-fade-in-up">
 <BackButton fallbackHref={`/app/projects/${projectSlug}`} />
           <h1 className="text-2xl font-semibold tracking-tight">New Version</h1>
@@ -114,7 +114,7 @@ export default function NewVersionPage() {
 
   if (!canManage) {
     return (
-      <div className="max-w-2xl space-y-6">
+      <div className="space-y-6">
         <div className="flex items-center gap-3 animate-fade-in-up">
 <BackButton fallbackHref={`/app/projects/${projectSlug}`} />
           <h1 className="text-2xl font-semibold tracking-tight">New Version</h1>
@@ -133,7 +133,7 @@ export default function NewVersionPage() {
   }
 
   return (
-    <div className="max-w-2xl space-y-6">
+    <div className="space-y-6">
       <div className="flex items-center gap-3 animate-fade-in-up">
         <BackButton fallbackHref={`/app/projects/${projectSlug}`} />
         <h1 className="text-2xl font-semibold tracking-tight">New Version</h1>
