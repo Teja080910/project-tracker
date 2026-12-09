@@ -380,17 +380,37 @@ export default function TaskDetailPage() {
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'comments', filter: `task_id=eq.${taskId}` },
         async (payload) => {
-          const newComment = payload.new as unknown as Comment;
+          const raw = payload.new as unknown as Record<string, unknown>;
+          const userId = (raw.user_id ?? raw.userId) as string | undefined;
+          const newComment = {
+            ...raw,
+            user_id: userId,
+            task_id: raw.task_id ?? raw.taskId,
+            parent_id: raw.parent_id ?? raw.parentId ?? null,
+            image_path: raw.image_path ?? raw.imagePath ?? null,
+            file_type: raw.file_type ?? raw.fileType ?? null,
+            file_name: raw.file_name ?? raw.fileName ?? null,
+            created_at: raw.created_at ?? raw.createdAt,
+            updated_at: raw.updated_at ?? raw.updatedAt,
+          } as unknown as Comment;
           // Avoid duplicates: skip if this is the comment we just inserted
           const { data: profileData } = await platform
             .from('profiles')
             .select('*')
-            .eq('id', newComment.user_id)
+            .eq('id', userId ?? '')
             .maybeSingle();
           setComments((prev) => {
             if (prev.some((c: any) => c.id === newComment.id)) return prev;
             return [...prev, { ...newComment, profile: (profileData as Profile) ?? undefined }];
           });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'comments', filter: `task_id=eq.${taskId}` },
+        (payload) => {
+          const old = payload.old as { id?: string };
+          if (old?.id) setComments((prev) => prev.filter((c) => c.id !== old.id));
         }
       )
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'comment_reactions' }, async (payload) => {
