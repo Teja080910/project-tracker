@@ -21,6 +21,7 @@ jobs:
   deploy:
     name: Deploy to co-money test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -57,10 +58,15 @@ jobs:
             --exclude '*.tsbuildinfo' \
             ./ "${{ secrets.TEST_TRACKER_USER }}@${{ secrets.TEST_TRACKER_HOST }}:/opt/pt-test/project-tracker/"
 
-      - name: Rebuild test web
+      - name: Build test web image
         run: |
           ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes "${{ secrets.TEST_TRACKER_USER }}@${{ secrets.TEST_TRACKER_HOST }}" \
-            "cd /opt/pt-test/docker/deploy/test && docker compose up -d --build web-project-tracker"
+            "cd /opt/pt-test/docker/deploy/test && docker compose build --progress plain web-project-tracker"
+
+      - name: Restart test web
+        run: |
+          ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes "${{ secrets.TEST_TRACKER_USER }}@${{ secrets.TEST_TRACKER_HOST }}" \
+            "cd /opt/pt-test/docker/deploy/test && docker compose up -d --no-deps web-project-tracker"
 
       - name: Done
         run: echo "Deployed https://tracker-test.arkasodhara.tech"
