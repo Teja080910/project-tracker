@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -10,15 +10,8 @@ import {
   Layers3,
   Calendar,
   Trash2,
-  UserPlus,
-  X,
   Settings,
-  Check,
   Loader2,
-  Search,
-  Package,
-  Copy,
-  Upload,
   BookOpen,
   Lock,
   Send,
@@ -47,7 +40,6 @@ import {
 } from '@/components/ui/dialog';
 import { BackButton } from '@/components/shared/back-button';
 import { ProjectTaskList } from '@/components/shared/project-task-list';
-import { UserAvatar } from '@/components/shared/user-avatar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { platform } from '@/lib/platform/client';
@@ -56,17 +48,15 @@ import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
 import { sendNotificationEmail } from '@/lib/email-client';
 import { sendPushToUser } from '@/lib/push';
 import {
-  PROJECT_ROLES,
   getProjectKindLabel,
   getProjectStatusMeta,
-  getRoleLabel,
   getTaskStatusLabelForWorkstream,
   getWorkflowTemplateForKind,
   loadTrackerConfig,
 } from '@/lib/constants';
-import { formatDate, formatRelativeTime, cn } from '@/lib/utils';
+import { formatDate } from '@/lib/utils';
 import { toast } from 'sonner';
-import type { Project, ProjectMember, Profile, ProjectApk, Task, Team, Workstream } from '@/lib/types';
+import type { Project, ProjectMember, Profile, Task, Team, Workstream } from '@/lib/types';
 
 export default function ProjectDetailPage() {
   const params = useParams();
@@ -80,16 +70,9 @@ export default function ProjectDetailPage() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [workstreamOwners, setWorkstreamOwners] = useState<Record<string, Profile>>({});
   const [kindLabel, setKindLabel] = useState('');
-  const [allProfiles, setAllProfiles] = useState<Profile[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamRole, setTeamRole] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [addMemberOpen, setAddMemberOpen] = useState(false);
-  const [newMemberId, setNewMemberId] = useState('');
-  const [newMemberRole, setNewMemberRole] = useState('developer');
-  const [memberSearch, setMemberSearch] = useState('');
-  const [memberPage, setMemberPage] = useState(1);
-  const MEMBER_PAGE_SIZE = 10;
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editClientName, setEditClientName] = useState('');
@@ -99,25 +82,13 @@ export default function ProjectDetailPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [deleteProjectOpen, setDeleteProjectOpen] = useState(false);
   const [deleteProjectLoading, setDeleteProjectLoading] = useState(false);
-  const [removeMemberTarget, setRemoveMemberTarget] = useState<ProjectMember | null>(null);
-  const [removeMemberLoading, setRemoveMemberLoading] = useState(false);
-
-  // APK builds
-  const [apks, setApks] = useState<ProjectApk[]>([]);
-  const [apkUploading, setApkUploading] = useState(false);
-  const apkInputRef = useRef<HTMLInputElement>(null);
 
   const globalAdmin = isGlobalAdmin(profile);
   const [myRole, setMyRole] = useState<string | null>(null);
   const [accessRequest, setAccessRequest] = useState<{ status: string } | null>(null);
   const [requestLoading, setRequestLoading] = useState(false);
-  const [accessRequests, setAccessRequests] = useState<
-    Array<{ id: string; user_id: string; created_at: string; profile?: Profile }>
-  >([]);
-  const [requestActionId, setRequestActionId] = useState<string | null>(null);
   const canManage =
     globalAdmin || myRole === 'project_admin' || teamRole === 'team_admin' || project?.owner_id === user?.id;
-  const canUploadApk = canManage || myRole === 'developer' || teamRole === 'developer';
 
   const fetchProject = useCallback(async () => {
     if (!user) return;
@@ -200,46 +171,6 @@ export default function ProjectDetailPage() {
       setAccessRequest((requestRow as { status: string } | null) ?? null);
     }
 
-    const isAdminNow =
-      isGlobalAdmin(profile) ||
-      myMembership?.role === 'project_admin' ||
-      myTeamRole === 'team_admin' ||
-      myTeamRole === 'owner' ||
-      projectRow.owner_id === user.id;
-
-    if (isAdminNow) {
-      const { data: requestRows } = await platform
-        .from('project_access_requests')
-        .select('*')
-        .eq('project_id', pid)
-        .eq('status', 'pending')
-        .order('created_at', { ascending: true });
-      const rows = (requestRows as Array<{ id: string; user_id: string; created_at: string }>) ?? [];
-      const userIds = [...new Set(rows.map((row) => row.user_id))];
-      const people = new Map<string, Profile>();
-      if (userIds.length) {
-        const { data: profilesData } = await platform
-          .from('profiles')
-          .select('*')
-          .in('id', userIds);
-        for (const person of (profilesData as Profile[]) ?? []) people.set(person.id, person);
-      }
-      setAccessRequests(rows.map((row) => ({ ...row, profile: people.get(row.user_id) })));
-    } else {
-      setAccessRequests([]);
-    }
-
-    if (
-      isGlobalAdmin(profile) ||
-      myMembership?.role === 'project_admin' ||
-      myTeamRole === 'team_admin' ||
-      myTeamRole === 'owner' ||
-      projectRow.owner_id === user.id
-    ) {
-      const { data: profilesData } = await platform.from('profiles').select('*').eq('disabled', false);
-      setAllProfiles((profilesData as Profile[]) ?? []);
-    }
-
     setLoading(false);
   }, [user, profile, projectSlug]);
 
@@ -250,49 +181,6 @@ export default function ProjectDetailPage() {
   useEffect(() => {
     void loadTrackerConfig().then(() => setKindLabel(getProjectKindLabel(project?.kind_key)));
   }, [project?.kind_key]);
-
-  const getPublicApkUrl = (storagePath: string) =>
-    platform.storage.from('apks').getPublicUrl(storagePath).data.publicUrl;
-
-  const fetchApks = useCallback(async () => {
-    if (!project) return;
-    const { data } = await platform
-      .from('project_apks')
-      .select('*, uploader:profiles(*)')
-      .eq('project_id', project.id)
-      .order('created_at', { ascending: false });
-    setApks((data as unknown as ProjectApk[]) ?? []);
-  }, [project]);
-
-  useEffect(() => {
-    fetchApks();
-  }, [fetchApks]);
-
-  const handleApkUpload = async (file: File) => {
-    if (!user || !project) return;
-    setApkUploading(true);
-    try {
-      const { data: sessionData } = await platform.auth.getSession();
-      const token = sessionData.session?.access_token;
-      const form = new FormData();
-      form.append('file', file);
-      form.append('projectId', project.id);
-      const res = await fetch('/api/apk/upload', {
-        method: 'POST',
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        body: form,
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? 'Upload failed');
-      toast.success('APK uploaded');
-      fetchApks();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Upload failed');
-    } finally {
-      setApkUploading(false);
-      if (apkInputRef.current) apkInputRef.current.value = '';
-    }
-  };
 
   const requestAccess = async () => {
     if (!project || !user) return;
@@ -361,137 +249,6 @@ export default function ProjectDetailPage() {
     }
   };
 
-  const resolveAccessRequest = async (
-    request: { id: string; user_id: string; profile?: Profile },
-    status: 'approved' | 'rejected'
-  ) => {
-    if (!project) return;
-    setRequestActionId(request.id);
-    const { error } = await platform
-      .from('project_access_requests')
-      .update({ status })
-      .eq('id', request.id);
-    if (error) {
-      toast.error(error.message);
-      setRequestActionId(null);
-      return;
-    }
-    if (status === 'approved') {
-      const { error: memberError } = await platform.from('project_members').insert({
-        project_id: project.id,
-        user_id: request.user_id,
-        role: 'developer',
-      });
-      if (memberError && !/duplicate|conflict|unique/i.test(memberError.message)) {
-        toast.error(memberError.message);
-      }
-    }
-    try {
-      const title =
-        status === 'approved'
-          ? `Access granted: ${project.name}`
-          : `Access request declined: ${project.name}`;
-      const body =
-        status === 'approved'
-          ? 'You can now open this project.'
-          : 'Ask a team admin if you still need access.';
-      await platform.from('notifications').insert({
-        user_id: request.user_id,
-        actor_id: user?.id,
-        project_id: project.id,
-        type: status === 'approved' ? 'access_approved' : 'access_rejected',
-        title,
-        body,
-        link: `/app/projects/${project.slug}`,
-      });
-      if (request.profile?.email) {
-        sendNotificationEmail(
-          request.profile.email,
-          title,
-          body,
-          `${window.location.origin}/app/projects/${project.slug}`
-        );
-      }
-      sendPushToUser(request.user_id, title, body, `/app/projects/${project.slug}`);
-    } catch {
-      // best effort
-    }
-    setAccessRequests((prev) => prev.filter((row) => row.id !== request.id));
-    setRequestActionId(null);
-    if (status === 'approved') await fetchProject();
-    toast.success(status === 'approved' ? 'Access granted' : 'Request rejected');
-  };
-
-  const addMember = async () => {
-    if (!newMemberId) {
-      toast.error('Please select a user');
-      return;
-    }
-    const { error } = await platform
-      .from('project_members')
-      .insert({ project_id: project?.id, user_id: newMemberId, role: newMemberRole });
-    if (error) {
-      toast.error(error.message);
-    } else {
-      await platform.from('notifications').insert({
-        user_id: newMemberId,
-        actor_id: user?.id,
-        project_id: project?.id,
-        type: 'member_added',
-        title: `You were added to ${project?.name}`,
-        body: `Role: ${getRoleLabel(newMemberRole)}`,
-        link: `/app/projects/${projectSlug}`,
-      });
-      const newMember = allProfiles.find((p: any) => p.id === newMemberId);
-      if (newMember) {
-        sendNotificationEmail(
-          newMember.email,
-          `You were added to ${project?.name}`,
-          `Role: ${getRoleLabel(newMemberRole)}`,
-          `${window.location.origin}/app/projects/${projectSlug}`
-        );
-      }
-      sendPushToUser(
-        newMemberId,
-        `You were added to ${project?.name}`,
-        `Role: ${getRoleLabel(newMemberRole)}`,
-        `/app/projects/${projectSlug}`
-      );
-      setNewMemberId('');
-      setAddMemberOpen(false);
-      await fetchProject();
-      toast.success('Member added');
-    }
-  };
-
-  const removeMember = async (memberId: string) => {
-    const { error } = await platform.from('project_members').delete().eq('id', memberId);
-    if (error) {
-      toast.error(error.message);
-    } else {
-      await fetchProject();
-      toast.success('Member removed');
-    }
-  };
-
-  const confirmRemoveMember = async () => {
-    if (!removeMemberTarget) return;
-    setRemoveMemberLoading(true);
-    await removeMember(removeMemberTarget.id);
-    setRemoveMemberLoading(false);
-    setRemoveMemberTarget(null);
-  };
-
-  const updateMemberRole = async (memberId: string, role: string) => {
-    const { error } = await platform.from('project_members').update({ role }).eq('id', memberId);
-    if (error) {
-      toast.error(error.message);
-    } else {
-      await fetchProject();
-      toast.success('Role updated');
-    }
-  };
-
   const deleteProject = async () => {
     const { error } = await platform.from('projects').delete().eq('id', project?.id);
     if (error) {
@@ -538,24 +295,6 @@ export default function ProjectDetailPage() {
       toast.success('Project updated');
     }
   };
-
-  const availableProfiles = allProfiles.filter(
-    (p) => !members.some((m: any) => m.user_id === p.id)
-  );
-
-  const memberSearchResults = availableProfiles.filter((p: any) => {
-    const q = memberSearch.toLowerCase();
-    return (
-      (p.full_name ?? '').toLowerCase().includes(q) ||
-      p.email.toLowerCase().includes(q)
-    );
-  });
-
-  const memberPageItems = memberSearchResults.slice((memberPage - 1) * MEMBER_PAGE_SIZE, memberPage * MEMBER_PAGE_SIZE);
-  const memberTotalPages = Math.max(1, Math.ceil(memberSearchResults.length / MEMBER_PAGE_SIZE));
-  useEffect(() => {
-    if (memberPage > memberTotalPages) setMemberPage(1);
-  }, [memberPage, memberTotalPages, memberSearch]);
 
   if (loading) {
     return (
@@ -796,82 +535,33 @@ export default function ProjectDetailPage() {
             <p className="text-sm font-medium mt-1">{formatDate(project.created_at)}</p>
           </CardContent>
         </Card>
-        <Card className="card-hover group">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2 text-muted-foreground mb-1">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/10 text-amber-500 transition-transform duration-200 group-hover:scale-110">
-                <Layers3 className="h-3.5 w-3.5" />
+        <Link href={`/app/projects/${projectSlug}/workstreams`} className="block">
+          <Card className="card-hover group h-full">
+            <CardContent className="p-4">
+              <div className="flex items-center gap-2 text-muted-foreground mb-1">
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/10 text-amber-500 transition-transform duration-200 group-hover:scale-110">
+                  <Layers3 className="h-3.5 w-3.5" />
+                </div>
+                <span className="text-xs">Workstreams</span>
               </div>
-              <span className="text-xs">Workstreams</span>
-            </div>
-            <p className="text-sm font-medium mt-1">{workstreams.length}</p>
-          </CardContent>
-        </Card>
-        <Card className="card-hover group">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2 text-muted-foreground mb-1">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-green-500/10 text-green-500 transition-transform duration-200 group-hover:scale-110">
-                <Users className="h-3.5 w-3.5" />
+              <p className="text-sm font-medium mt-1">{workstreams.length}</p>
+            </CardContent>
+          </Card>
+        </Link>
+        <Link href={`/app/projects/${projectSlug}/members`} className="block">
+          <Card className="card-hover group h-full">
+            <CardContent className="p-4">
+              <div className="flex items-center gap-2 text-muted-foreground mb-1">
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-green-500/10 text-green-500 transition-transform duration-200 group-hover:scale-110">
+                  <Users className="h-3.5 w-3.5" />
+                </div>
+                <span className="text-xs">Members</span>
               </div>
-              <span className="text-xs">Members</span>
-            </div>
-            <p className="text-sm font-medium mt-1">{members.length}</p>
-          </CardContent>
-        </Card>
+              <p className="text-sm font-medium mt-1">{members.length}</p>
+            </CardContent>
+          </Card>
+        </Link>
       </div>
-
-      {/* Access requests */}
-      {canManage && accessRequests.length > 0 && (
-        <Card className="animate-fade-in-up">
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <CardTitle className="flex items-center gap-2 text-sm">
-              <Lock className="h-4 w-4" />
-              Access requests ({accessRequests.length})
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {accessRequests.map((request) => (
-              <div
-                key={request.id}
-                className="flex flex-wrap items-center gap-3 rounded-lg border border-border/60 px-3 py-2"
-              >
-                <UserAvatar profile={request.profile} className="h-7 w-7" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">
-                    {request.profile?.full_name ?? request.profile?.email ?? 'User'}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">
-                    {formatRelativeTime(request.created_at)} · Developer access
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    className="h-8"
-                    onClick={() => resolveAccessRequest(request, 'approved')}
-                    disabled={requestActionId === request.id}
-                  >
-                    {requestActionId === request.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      'Approve'
-                    )}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-8"
-                    onClick={() => resolveAccessRequest(request, 'rejected')}
-                    disabled={requestActionId === request.id}
-                  >
-                    Reject
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
 
       {/* Workstreams */}
       <div className="space-y-4 animate-fade-in-up stagger-1">
@@ -944,260 +634,6 @@ export default function ProjectDetailPage() {
         />
       </div>
 
-      {/* Members */}
-      <div className="space-y-4 animate-fade-in-up stagger-1">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-medium">Project Members ({members.length})</h3>
-          {canManage && (
-            <Dialog open={addMemberOpen} onOpenChange={setAddMemberOpen}>
-              <DialogTrigger asChild>
-                <Button size="sm">
-                  <UserPlus className="h-4 w-4 mr-2" />
-                  Add Member
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Add Member</DialogTitle>
-                </DialogHeader>
-                <div className="space-y-4 py-2">
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">User</label>
-                    <div className="relative">
-                      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        placeholder="Search by name or email..."
-                        value={memberSearch}
-                        onChange={(e) => setMemberSearch(e.target.value)}
-                        className="pl-8 h-9"
-                      />
-                    </div>
-                    <div className="border border-border rounded-lg">
-                      {memberSearchResults.length === 0 ? (
-                        <p className="py-6 text-center text-sm text-muted-foreground">No user found.</p>
-                      ) : (
-                        <>
-                          <div className="max-h-64 overflow-y-auto divide-y divide-border/50">
-                            {memberPageItems.map((p: any) => (
-                              <button
-                                key={p.id}
-                                type="button"
-                                onClick={() => {
-                                  setNewMemberId(p.id);
-                                }}
-                                className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-none text-left transition-colors ${
-                                  newMemberId === p.id ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50'
-                                }`}
-                              >
-                                <Check
-                                  className={cn(
-                                    'h-4 w-4 shrink-0',
-                                    newMemberId === p.id ? 'opacity-100' : 'opacity-0'
-                                  )}
-                                />
-                                <UserAvatar profile={p} className="h-7 w-7 shrink-0" />
-                                <span className="flex flex-col min-w-0">
-                                  <span className="truncate text-sm">{p.full_name ?? p.email}</span>
-                                  {p.full_name && (
-                                    <span className="text-[11px] text-muted-foreground truncate mt-0.5">{p.email}</span>
-                                  )}
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                          {memberSearchResults.length > MEMBER_PAGE_SIZE && (
-                            <div className="flex items-center justify-between gap-2 px-2 py-1.5 border-t border-border/60 bg-secondary/30">
-                              <p className="text-[11px] text-muted-foreground">
-                                {memberSearchResults.length} users
-                              </p>
-                              <div className="flex items-center gap-1">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-7 px-2 text-xs"
-                                  disabled={memberPage <= 1}
-                                  onClick={() => setMemberPage(memberPage - 1)}
-                                >
-                                  Prev
-                                </Button>
-                                <span className="text-[11px] text-muted-foreground px-1">
-                                  {memberPage} / {memberTotalPages}
-                                </span>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-7 px-2 text-xs"
-                                  disabled={memberPage >= memberTotalPages}
-                                  onClick={() => setMemberPage(memberPage + 1)}
-                                >
-                                  Next
-                                </Button>
-                              </div>
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Role</label>
-                    <Select value={newMemberRole} onValueChange={setNewMemberRole}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {PROJECT_ROLES.map((role) => (
-                          <SelectItem key={role.value} value={role.value}>{role.label}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-                <DialogFooter>
-                  <DialogClose asChild>
-                    <Button variant="outline">Cancel</Button>
-                  </DialogClose>
-                  <Button onClick={addMember}>Add</Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
-          )}
-        </div>
-        {members.length === 0 ? (
-          <Card>
-            <CardContent className="py-6">
-              <EmptyState icon={Users} title="No members yet" />
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="space-y-1">
-            {members.map((member: any) => (
-              <div
-                key={member.id}
-                className="flex flex-col gap-2.5 px-3 py-2.5 rounded-md border border-border sm:flex-row sm:items-center sm:gap-3 sm:py-2"
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <UserAvatar profile={member.profile} className="h-8 w-8 shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">
-                      {member.profile?.full_name ?? member.profile?.email}
-                    </p>
-                    <p className="text-xs text-muted-foreground truncate">{member.profile?.email}</p>
-                  </div>
-                </div>
-                {canManage ? (
-                  <div className="flex items-center gap-2 sm:shrink-0">
-                    <Select
-                      value={member.role}
-                      onValueChange={(v) => updateMemberRole(member.id, v)}
-                    >
-                      <SelectTrigger className="h-8 flex-1 sm:flex-none sm:w-36 text-xs">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {PROJECT_ROLES.map((role) => (
-                          <SelectItem key={role.value} value={role.value}>{role.label}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
-                      onClick={() => setRemoveMemberTarget(member)}
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
-                  </div>
-                ) : (
-                  <Badge variant="outline" className="self-start text-xs sm:self-auto">
-                    {getRoleLabel(member.role)}
-                  </Badge>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* APK Builds */}
-      <div className="space-y-3 animate-fade-in-up">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-medium flex items-center gap-2">
-            <Package className="h-4 w-4" />
-            APK Builds (legacy)
-            <Badge variant="secondary" className="text-xs">{apks.length}/5</Badge>
-            <Link
-              href={`/app/projects/${projectSlug}/assets`}
-              className="ml-1 text-[11px] font-normal text-primary hover:underline"
-            >
-              View all assets →
-            </Link>
-          </h3>
-          {canUploadApk && (
-            <>
-              <input
-                ref={apkInputRef}
-                type="file"
-                accept=".apk"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) handleApkUpload(f);
-                }}
-              />
-              <Button size="sm" onClick={() => apkInputRef.current?.click()} disabled={apkUploading}>
-                {apkUploading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Upload className="h-4 w-4 mr-2" />}
-                Upload APK
-              </Button>
-            </>
-          )}
-        </div>
-
-        {apks.length === 0 ? (
-          <Card>
-            <CardContent className="py-6">
-              <EmptyState icon={Package} title="No APK builds yet" description="Uploaded builds appear here (max 5 kept)" />
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="space-y-1">
-            {apks.map((apk: any) => (
-              <div key={apk.id} className="flex items-center gap-3 px-3 py-2 rounded-md border border-border">
-                <Package className="h-5 w-5 text-muted-foreground shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">
-                    <span className="text-xs text-muted-foreground font-mono mr-1.5">#{apk.number}</span>
-                    {apk.file_name}
-                  </p>
-                  <p className="text-xs text-muted-foreground truncate">
-                    {(apk.size_bytes / (1024 * 1024)).toFixed(1)} MB · {formatDate(apk.created_at)}
-                    {apk.uploader ? ` · by ${apk.uploader.full_name ?? apk.uploader.email}` : ''}
-                  </p>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 text-xs shrink-0"
-                  onClick={() => {
-                    navigator.clipboard.writeText(`${window.location.origin}/apk/${projectSlug}/${apk.number}/${encodeURIComponent(apk.file_name)}`);
-                    toast.success('Download link copied');
-                  }}
-                >
-                  <Copy className="h-3.5 w-3.5 mr-1" />
-                  Copy Link
-                </Button>
-                <a href={getPublicApkUrl(apk.storage_path)} download={apk.file_name} className="shrink-0">
-                  <Button variant="outline" size="sm" className="h-8 text-xs">
-                    Download
-                  </Button>
-                </a>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
       {/* Delete project confirmation */}
       <ConfirmDeleteDialog
         open={deleteProjectOpen}
@@ -1209,16 +645,6 @@ export default function ProjectDetailPage() {
         loading={deleteProjectLoading}
       />
 
-      {/* Remove member confirmation */}
-      <ConfirmDeleteDialog
-        open={!!removeMemberTarget}
-        onOpenChange={(open) => { if (!open) setRemoveMemberTarget(null); }}
-        title="Remove Member"
-        description={`Remove ${removeMemberTarget?.profile?.full_name ?? removeMemberTarget?.profile?.email ?? 'this member'} from this project?`}
-        confirmText={removeMemberTarget?.profile?.full_name ?? removeMemberTarget?.profile?.email ?? ''}
-        onConfirm={confirmRemoveMember}
-        loading={removeMemberLoading}
-      />
     </div>
   );
 }

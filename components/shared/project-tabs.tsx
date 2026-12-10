@@ -8,12 +8,14 @@ import {
   FolderKanban,
   Layers3,
   Package,
+  Users,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const tabs = [
   { key: '', label: 'Overview', icon: FolderKanban },
   { key: 'workstreams', label: 'Workstreams', icon: Layers3 },
+  { key: 'members', label: 'Members', icon: Users },
   { key: 'assets', label: 'Assets', icon: Package },
   { key: 'docs', label: 'Docs', icon: BookOpen },
   { key: 'archive', label: 'Archive', icon: Archive },
