@@ -34,7 +34,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { BackButton } from '@/components/shared/back-button';
 import { EmptyState } from '@/components/shared/empty-state';
 import { RichTextEditor } from '@/components/shared/rich-text-editor';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
@@ -378,19 +377,8 @@ function ProjectDocsContent() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 animate-fade-in-up sm:flex-row sm:items-center">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          <BackButton fallbackHref={`/app/projects/${projectSlug}`} />
-          <div className="flex min-w-0 items-center gap-2">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <BookOpen className="h-[18px] w-[18px]" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="truncate text-xl font-semibold tracking-tight sm:text-2xl">Docs</h1>
-              <p className="truncate text-sm text-muted-foreground">{project.name}</p>
-            </div>
-          </div>
-        </div>
+      <div className="flex flex-col gap-3 animate-fade-in-up sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Docs</h1>
         <Button className="w-full sm:w-auto" onClick={() => openNewPage(null)}>
           <Plus className="h-4 w-4 mr-2" />
           New Page

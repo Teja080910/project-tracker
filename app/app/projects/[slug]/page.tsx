@@ -11,7 +11,6 @@ import {
   Trash2,
   Settings,
   Loader2,
-  BookOpen,
   Lock,
   Send,
 } from 'lucide-react';
@@ -361,38 +360,19 @@ export default function ProjectDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start gap-2 animate-fade-in-up sm:items-center sm:gap-3">
-        <BackButton fallbackHref={project.team?.slug ? `/app/teams/${project.team.slug}` : '/app/teams'} />
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <FolderKanban className="h-[18px] w-[18px]" />
-            </div>
-            <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl">{project.name}</h1>
-            <Badge
-              variant="outline"
-              className={`text-xs bg-${statusMeta.color}-500/10 text-${statusMeta.color}-600 dark:text-${statusMeta.color}-400 border-${statusMeta.color}-500/20`}
-            >
-              {statusMeta.label}
-            </Badge>
-            {project.kind_key && (
-              <Badge variant="outline" className="hidden text-xs sm:inline-flex">{kindLabel || getProjectKindLabel(project.kind_key)}</Badge>
-            )}
-            {project.team?.name && (
-              <Badge variant="secondary" className="hidden text-xs sm:inline-flex">{project.team.name}</Badge>
-            )}
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 animate-fade-in-up">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {project.kind_key && (
+            <Badge variant="outline" className="text-xs">{kindLabel || getProjectKindLabel(project.kind_key)}</Badge>
+          )}
+          {project.team?.name && (
+            <Badge variant="secondary" className="hidden text-xs sm:inline-flex">{project.team.name}</Badge>
+          )}
           {project.client_name && (
-            <p className="mt-1 truncate text-sm text-muted-foreground">Client: {project.client_name}</p>
+            <span className="truncate text-sm text-muted-foreground">Client: {project.client_name}</span>
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Button variant="outline" size="sm" className="px-2.5 sm:px-3" asChild>
-            <Link href={`/app/projects/${projectSlug}/docs`}>
-              <BookOpen className="h-4 w-4 sm:mr-2" />
-              <span className="hidden sm:inline">Docs</span>
-            </Link>
-          </Button>
           {canManage && (
             <Dialog open={settingsOpen} onOpenChange={(open) => {
               setSettingsOpen(open);

@@ -48,7 +48,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { BackButton } from '@/components/shared/back-button';
 import { EmptyState } from '@/components/shared/empty-state';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { MultiSelect } from '@/components/shared/multi-select';
@@ -362,14 +361,8 @@ export default function WorkstreamsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 animate-fade-in-up sm:flex-row sm:items-center">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          <BackButton fallbackHref={`/app/projects/${projectSlug}`} />
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Workstreams</h1>
-            <p className="text-sm text-muted-foreground">{project.name}</p>
-          </div>
-        </div>
+      <div className="flex flex-col gap-3 animate-fade-in-up sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="text-2xl font-semibold tracking-tight">Workstreams</h1>
         {canManage && (
           <Button onClick={() => setDialogOpen(true)}>
             <Plus className="h-4 w-4 mr-2" />

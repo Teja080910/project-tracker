@@ -16,7 +16,6 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { BackButton } from '@/components/shared/back-button';
 import { EmptyState } from '@/components/shared/empty-state';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
@@ -182,14 +181,11 @@ export default function ArchivePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-3 animate-fade-in-up">
-        <BackButton fallbackHref={`/app/projects/${projectSlug}`} />
-        <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Archive</h1>
-          <p className="truncate text-xs text-muted-foreground sm:text-sm">
-            {project.name} · {total} archived item{total === 1 ? '' : 's'}
-          </p>
-        </div>
+      <div className="animate-fade-in-up">
+        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Archive</h1>
+        <p className="truncate text-xs text-muted-foreground sm:text-sm">
+          {total} archived item{total === 1 ? '' : 's'}
+        </p>
       </div>
 
       <Tabs defaultValue="workstreams">
