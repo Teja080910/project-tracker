@@ -56,6 +56,7 @@ export default function ProjectMembersPage() {
   const [allProfiles, setAllProfiles] = useState<Profile[]>([]);
   const [accessRequests, setAccessRequests] = useState<AccessRequest[]>([]);
   const [canManage, setCanManage] = useState(false);
+  const [hasAccess, setHasAccess] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const [addMemberOpen, setAddMemberOpen] = useState(false);
@@ -84,20 +85,41 @@ export default function ProjectMembersPage() {
       return;
     }
 
-    const [membersRes, teamAccess] = await Promise.all([
+    const [myMembershipRes, teamAccess] = await Promise.all([
       platform
         .from('project_members')
-        .select('*, profile:profiles(*)')
+        .select('role')
         .eq('project_id', projectRow.id)
-        .order('created_at', { ascending: true }),
+        .eq('user_id', user.id)
+        .maybeSingle(),
       loadTeamAccess(user.id),
     ]);
 
-    const memberRows = (membersRes.data as unknown as ProjectMember[]) ?? [];
-    setMembers(memberRows);
-
-    const myMembership = memberRows.find((member) => member.user_id === user.id);
+    const myMembership = myMembershipRes.data as { role?: string } | null;
     const teamRole = projectRow.team_id ? teamAccess.roles.get(projectRow.team_id) : null;
+    const access =
+      isGlobalAdmin(profile) ||
+      !!myMembership ||
+      teamRole === 'team_admin' ||
+      teamRole === 'owner' ||
+      projectRow.owner_id === user.id;
+    setHasAccess(access);
+
+    if (!access) {
+      setMembers([]);
+      setAllProfiles([]);
+      setAccessRequests([]);
+      setLoading(false);
+      return;
+    }
+
+    const membersRes = await platform
+      .from('project_members')
+      .select('*, profile:profiles(*)')
+      .eq('project_id', projectRow.id)
+      .order('created_at', { ascending: true });
+    setMembers((membersRes.data as unknown as ProjectMember[]) ?? []);
+
     const manage =
       isGlobalAdmin(profile) ||
       myMembership?.role === 'project_admin' ||
@@ -308,6 +330,10 @@ export default function ProjectMembersPage() {
 
   if (!project) {
     return <p className="py-12 text-center text-sm text-muted-foreground">Project not found.</p>;
+  }
+
+  if (!hasAccess) {
+    return <p className="py-12 text-center text-sm text-muted-foreground">You don&apos;t have access to this project.</p>;
   }
 
   return (
