@@ -13,6 +13,7 @@ import {
   Loader2,
   Lock,
   Send,
+  Plus,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -37,6 +38,7 @@ import {
   DialogClose,
 } from '@/components/ui/dialog';
 import { BackButton } from '@/components/shared/back-button';
+import { DatePicker } from '@/components/shared/date-picker';
 import { ProjectTaskList } from '@/components/shared/project-task-list';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { platform } from '@/lib/platform/client';
@@ -45,15 +47,20 @@ import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
 import { sendNotificationEmail } from '@/lib/email-client';
 import { sendPushToUser } from '@/lib/push';
 import {
+  TASK_PRIORITIES,
+  TASK_TYPES,
   getProjectKindLabel,
   getProjectStatusMeta,
   getTaskStatusLabelForWorkstream,
   getWorkflowTemplateForKind,
+  getWorkstreamKindLabel,
   loadTrackerConfig,
 } from '@/lib/constants';
 import { formatDate } from '@/lib/utils';
 import { toast } from 'sonner';
-import type { Project, ProjectMember, Task, Team, Workstream } from '@/lib/types';
+import type { Milestone, Project, ProjectMember, Task, Team, Workstream } from '@/lib/types';
+
+const WORKSTREAM_KIND_KEYS = ['general', 'development', 'deployment', 'marketing', 'finance', 'operations'];
 
 export default function ProjectDetailPage() {
   const params = useParams();
@@ -64,6 +71,7 @@ export default function ProjectDetailPage() {
   const [project, setProject] = useState<Project | null>(null);
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
+  const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [kindLabel, setKindLabel] = useState('');
   const [teams, setTeams] = useState<Team[]>([]);
@@ -78,6 +86,23 @@ export default function ProjectDetailPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [deleteProjectOpen, setDeleteProjectOpen] = useState(false);
   const [deleteProjectLoading, setDeleteProjectLoading] = useState(false);
+
+  const [taskDialogOpen, setTaskDialogOpen] = useState(false);
+  const [taskTitle, setTaskTitle] = useState('');
+  const [taskWorkstreamId, setTaskWorkstreamId] = useState('none');
+  const [taskMilestoneId, setTaskMilestoneId] = useState('none');
+  const [taskType, setTaskType] = useState<Task['type']>('task');
+  const [taskPriority, setTaskPriority] = useState<Task['priority']>('medium');
+  const [taskAssignee, setTaskAssignee] = useState('none');
+  const [taskDueDate, setTaskDueDate] = useState('');
+  const [taskSaving, setTaskSaving] = useState(false);
+  const [newWorkstreamOpen, setNewWorkstreamOpen] = useState(false);
+  const [newWorkstreamName, setNewWorkstreamName] = useState('');
+  const [newWorkstreamKind, setNewWorkstreamKind] = useState('general');
+  const [newWorkstreamSaving, setNewWorkstreamSaving] = useState(false);
+  const [newMilestoneOpen, setNewMilestoneOpen] = useState(false);
+  const [newMilestoneName, setNewMilestoneName] = useState('');
+  const [newMilestoneSaving, setNewMilestoneSaving] = useState(false);
 
   const globalAdmin = isGlobalAdmin(profile);
   const [myRole, setMyRole] = useState<string | null>(null);
@@ -102,13 +127,19 @@ export default function ProjectDetailPage() {
     }
     const pid = projectRow.id;
 
-    const [membersRes, workstreamsRes, teamAccess, teamRes, tasksRes] = await Promise.all([
+    const [membersRes, workstreamsRes, milestonesRes, teamAccess, teamRes, tasksRes] = await Promise.all([
       platform
         .from('project_members')
         .select('*, profile:profiles(*)')
         .eq('project_id', pid)
         .order('created_at', { ascending: true }),
       platform.from('workstreams').select('*').eq('project_id', pid).order('position', { ascending: true }),
+      platform
+        .from('milestones')
+        .select('*')
+        .eq('project_id', pid)
+        .is('archived_at', null)
+        .order('position', { ascending: true }),
       loadTeamAccess(user.id),
       isGlobalAdmin(profile)
         ? platform.from('teams').select('*').order('name', { ascending: true })
@@ -125,6 +156,7 @@ export default function ProjectDetailPage() {
     const visibleStreams = ((workstreamsRes.data as Workstream[]) ?? []).filter((stream) => !stream.archived_at);
     const visibleStreamIds = new Set(visibleStreams.map((stream) => stream.id));
     setWorkstreams(visibleStreams);
+    setMilestones((milestonesRes.data as Milestone[]) ?? []);
     setTasks(
       ((tasksRes.data as Task[]) ?? []).filter(
         (task) => !task.workstream_id || visibleStreamIds.has(task.workstream_id)
@@ -283,6 +315,135 @@ export default function ProjectDetailPage() {
     }
   };
 
+  const openTaskDialog = () => {
+    setTaskTitle('');
+    setTaskWorkstreamId('none');
+    setTaskMilestoneId('none');
+    setTaskType('task');
+    setTaskPriority('medium');
+    setTaskAssignee('none');
+    setTaskDueDate('');
+    setNewWorkstreamOpen(false);
+    setNewWorkstreamName('');
+    setNewWorkstreamKind(
+      project?.kind_key === 'marketing'
+        ? 'marketing'
+        : project?.kind_key === 'software'
+          ? 'development'
+          : 'general'
+    );
+    setNewMilestoneOpen(false);
+    setNewMilestoneName('');
+    setTaskDialogOpen(true);
+  };
+
+  const createTask = async () => {
+    if (!project || !user || !taskTitle.trim()) return;
+    setTaskSaving(true);
+    const { error } = await platform.from('tasks').insert({
+      project_id: project.id,
+      workstream_id: taskWorkstreamId === 'none' ? null : taskWorkstreamId,
+      milestone_id: taskMilestoneId === 'none' ? null : taskMilestoneId,
+      version_id: null,
+      title: taskTitle.trim(),
+      type: taskType,
+      status: 'open',
+      priority: taskPriority,
+      assignee_id: taskAssignee === 'none' ? null : taskAssignee,
+      reporter_id: user.id,
+      due_date: taskDueDate || null,
+    });
+    setTaskSaving(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    setTaskDialogOpen(false);
+    await fetchProject();
+    toast.success('Task created');
+  };
+
+  const createInlineWorkstream = async () => {
+    if (!project || !newWorkstreamName.trim()) {
+      toast.error('Workstream name is required');
+      return;
+    }
+    setNewWorkstreamSaving(true);
+    const config = await loadTrackerConfig();
+    const slug = `${newWorkstreamName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'stream'}-${Date.now().toString(36).slice(-4)}`;
+    const { data, error } = await platform
+      .from('workstreams')
+      .insert({
+        project_id: project.id,
+        parent_id: null,
+        kind_key: newWorkstreamKind,
+        name: newWorkstreamName.trim(),
+        slug,
+        description: null,
+        owner_id: null,
+        status: 'planned',
+        workflow_template_id:
+          config.workflowTemplates.find(
+            (template) =>
+              template.applies_to === 'workstream' &&
+              (template.project_kind_key === project.kind_key || !template.project_kind_key)
+          )?.id ?? null,
+        start_date: null,
+        due_date: null,
+        position: workstreams.length,
+      })
+      .select()
+      .single();
+    setNewWorkstreamSaving(false);
+    if (error || !data) {
+      toast.error(error?.message ?? 'Could not create workstream');
+      return;
+    }
+    const created = data as Workstream;
+    setWorkstreams((prev) => [...prev, created]);
+    setTaskWorkstreamId(created.id);
+    setTaskMilestoneId('none');
+    setNewWorkstreamOpen(false);
+    setNewWorkstreamName('');
+    toast.success('Workstream created');
+  };
+
+  const createInlineMilestone = async () => {
+    if (!project || taskWorkstreamId === 'none' || !newMilestoneName.trim()) {
+      toast.error('Select a workstream and enter a milestone name');
+      return;
+    }
+    setNewMilestoneSaving(true);
+    const position = milestones.filter(
+      (milestone) => milestone.workstream_id === taskWorkstreamId
+    ).length;
+    const { data, error } = await platform
+      .from('milestones')
+      .insert({
+        project_id: project.id,
+        workstream_id: taskWorkstreamId,
+        name: newMilestoneName.trim(),
+        kind: 'milestone',
+        status: 'planned',
+        start_date: null,
+        due_date: null,
+        position,
+      })
+      .select()
+      .single();
+    setNewMilestoneSaving(false);
+    if (error || !data) {
+      toast.error(error?.message ?? 'Could not create milestone');
+      return;
+    }
+    const created = data as Milestone;
+    setMilestones((prev) => [...prev, created]);
+    setTaskMilestoneId(created.id);
+    setNewMilestoneOpen(false);
+    setNewMilestoneName('');
+    toast.success('Milestone created');
+  };
+
   if (loading) {
     return (
       <div className="space-y-6">
@@ -305,6 +466,12 @@ export default function ProjectDetailPage() {
 
   const statusMeta = getProjectStatusMeta(project.status);
   const workstreamKindById = new Map(workstreams.map((stream) => [stream.id, stream.kind_key]));
+  const taskMilestoneOptions = milestones.filter(
+    (milestone) => taskWorkstreamId !== 'none' && milestone.workstream_id === taskWorkstreamId
+  );
+  const taskAssignees = members
+    .map((member) => member.profile)
+    .filter((person): person is NonNullable<ProjectMember['profile']> => !!person);
   const hasAccess =
     globalAdmin ||
     myRole !== null ||
@@ -552,8 +719,228 @@ export default function ProjectDetailPage() {
           }
           emptyTitle="No tasks yet"
           emptyDescription="Tasks created in this project appear here, including tasks outside workstreams."
+          action={
+            <Button size="sm" onClick={openTaskDialog}>
+              <Plus className="h-4 w-4 mr-1.5" />
+              New Task
+            </Button>
+          }
         />
       </div>
+
+      <Dialog open={taskDialogOpen} onOpenChange={setTaskDialogOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>New Task</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Title *</label>
+              <Input
+                value={taskTitle}
+                onChange={(event) => setTaskTitle(event.target.value)}
+                placeholder="Task title"
+                autoFocus
+              />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-sm font-medium">Workstream</label>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-1.5 text-[11px]"
+                    onClick={() => setNewWorkstreamOpen((open) => !open)}
+                  >
+                    <Plus className="h-3 w-3 mr-1" />
+                    New
+                  </Button>
+                </div>
+                <Select
+                  value={taskWorkstreamId}
+                  onValueChange={(value) => {
+                    setTaskWorkstreamId(value);
+                    setTaskMilestoneId('none');
+                  }}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">No workstream</SelectItem>
+                    {workstreams.map((stream) => (
+                      <SelectItem key={stream.id} value={stream.id}>{stream.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {newWorkstreamOpen && (
+                  <div className="space-y-2 rounded-md border border-border/70 p-2">
+                    <Input
+                      value={newWorkstreamName}
+                      onChange={(event) => setNewWorkstreamName(event.target.value)}
+                      placeholder="New workstream name"
+                      className="h-8"
+                      autoFocus
+                    />
+                    <Select value={newWorkstreamKind} onValueChange={setNewWorkstreamKind}>
+                      <SelectTrigger className="h-8 w-full text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {WORKSTREAM_KIND_KEYS.map((kind) => (
+                          <SelectItem key={kind} value={kind}>
+                            {getWorkstreamKindLabel(kind)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-8"
+                        onClick={() => {
+                          setNewWorkstreamOpen(false);
+                          setNewWorkstreamName('');
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-8"
+                        onClick={createInlineWorkstream}
+                        disabled={newWorkstreamSaving || !newWorkstreamName.trim()}
+                      >
+                        {newWorkstreamSaving && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}
+                        Create
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-sm font-medium">Milestone</label>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-1.5 text-[11px]"
+                    onClick={() => setNewMilestoneOpen((open) => !open)}
+                    disabled={taskWorkstreamId === 'none'}
+                  >
+                    <Plus className="h-3 w-3 mr-1" />
+                    New
+                  </Button>
+                </div>
+                <Select
+                  value={taskMilestoneId}
+                  onValueChange={setTaskMilestoneId}
+                  disabled={taskWorkstreamId === 'none' || taskMilestoneOptions.length === 0}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">No milestone</SelectItem>
+                    {taskMilestoneOptions.map((milestone) => (
+                      <SelectItem key={milestone.id} value={milestone.id}>{milestone.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {newMilestoneOpen && taskWorkstreamId !== 'none' && (
+                  <div className="space-y-2 rounded-md border border-border/70 p-2">
+                    <Input
+                      value={newMilestoneName}
+                      onChange={(event) => setNewMilestoneName(event.target.value)}
+                      placeholder="New milestone name"
+                      className="h-8"
+                      autoFocus
+                    />
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-8"
+                        onClick={createInlineMilestone}
+                        disabled={newMilestoneSaving || !newMilestoneName.trim()}
+                      >
+                        {newMilestoneSaving && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}
+                        Create
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-8"
+                        onClick={() => {
+                          setNewMilestoneOpen(false);
+                          setNewMilestoneName('');
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Type</label>
+                <Select value={taskType} onValueChange={(value) => setTaskType(value as Task['type'])}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {TASK_TYPES.map((type) => (
+                      <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Priority</label>
+                <Select
+                  value={taskPriority}
+                  onValueChange={(value) => setTaskPriority(value as Task['priority'])}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {TASK_PRIORITIES.map((priority) => (
+                      <SelectItem key={priority.value} value={priority.value}>{priority.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Assignee</label>
+                <Select value={taskAssignee} onValueChange={setTaskAssignee}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Unassigned</SelectItem>
+                    {taskAssignees.map((person) => (
+                      <SelectItem key={person.id} value={person.id}>
+                        {person.full_name ?? person.email}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Due date</label>
+                <DatePicker value={taskDueDate} onChange={setTaskDueDate} placeholder="No due date" />
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="outline">Cancel</Button>
+            </DialogClose>
+            <Button onClick={createTask} disabled={taskSaving || !taskTitle.trim()}>
+              {taskSaving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Create Task
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete project confirmation */}
       <ConfirmDeleteDialog

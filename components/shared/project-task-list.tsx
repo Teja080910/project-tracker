@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { List, ListTree, ListTodo, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -29,6 +29,7 @@ export interface ProjectTaskListProps {
   statusLabelFor?: (task: Task) => string | undefined;
   emptyTitle?: string;
   emptyDescription?: string;
+  action?: ReactNode;
 }
 
 /**
@@ -46,6 +47,7 @@ export function ProjectTaskList({
   statusLabelFor,
   emptyTitle = 'No tasks yet',
   emptyDescription = 'Tasks created in this project appear here.',
+  action,
 }: ProjectTaskListProps) {
   const [search, setSearch] = useUrlString('taskQ', '', ['taskPage']);
   const [statusFilters, setStatusFilters] = useUrlArray('taskStatus', EMPTY_FILTERS, ['taskPage']);
@@ -152,11 +154,12 @@ export function ProjectTaskList({
 
   return (
     <Card>
-      <CardHeader className="px-4 pb-2 sm:px-6">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 px-4 pb-2 sm:px-6">
         <CardTitle className="flex items-center gap-2 text-sm">
           <ListTodo className="h-4 w-4" />
           {title} ({filtered.length === tasks.length ? tasks.length : `${filtered.length} of ${tasks.length}`})
         </CardTitle>
+        {action}
       </CardHeader>
       <CardContent className="space-y-3 px-4 sm:px-6">
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
