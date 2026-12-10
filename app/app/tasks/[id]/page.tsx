@@ -71,6 +71,7 @@ import {
   ChevronUp,
   Reply,
   Plus,
+  FileText,
 } from 'lucide-react';
 import { BackButton } from '@/components/shared/back-button';
 import { UserAvatar } from '@/components/shared/user-avatar';
@@ -96,7 +97,7 @@ import {
 } from '@/lib/constants';
 import { formatDate, formatRelativeTime, cn, userLabel } from '@/lib/utils';
 import { toast } from 'sonner';
-import type { Task, Comment, CommentReaction, ActivityLog, Milestone, Profile, Project, TaskTestCase, Workstream } from '@/lib/types';
+import type { Task, Comment, CommentReaction, ActivityLog, Milestone, Profile, Project, ProjectDoc, TaskTestCase, Workstream } from '@/lib/types';
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '🎉', '👀', '🙏'];
 const REACTION_LONG_PRESS_MS = 450;
@@ -171,6 +172,10 @@ export default function TaskDetailPage() {
   const [subtasks, setSubtasks] = useState<Task[]>([]);
   const [parentTask, setParentTask] = useState<Pick<Task, 'id' | 'number' | 'title'> | null>(null);
   const [testCases, setTestCases] = useState<TaskTestCase[]>([]);
+  const [linkedDocs, setLinkedDocs] = useState<ProjectDoc[]>([]);
+  const [projectDocs, setProjectDocs] = useState<ProjectDoc[]>([]);
+  const [docPickerOpen, setDocPickerOpen] = useState(false);
+  const [docSaving, setDocSaving] = useState(false);
   const [newTestCase, setNewTestCase] = useState('');
   const [newTestCaseDescription, setNewTestCaseDescription] = useState('');
   const [editingTestCase, setEditingTestCase] = useState<string | null>(null);
@@ -258,7 +263,7 @@ export default function TaskDetailPage() {
         .eq('read', false);
     }
 
-    const [commentsRes, activityRes, membersRes, milestonesRes, workstreamsRes, ownerRes, myMembershipRes, teamMembershipRes, teamMembersRes, subtasksRes, parentTaskRes, testCasesRes] = await Promise.all([
+    const [commentsRes, activityRes, membersRes, milestonesRes, workstreamsRes, ownerRes, myMembershipRes, teamMembershipRes, teamMembersRes, subtasksRes, parentTaskRes, testCasesRes, taskDocsRes, projectDocsRes] = await Promise.all([
       platform
         .from('comments')
         .select('*, profile:profiles(*)')
@@ -315,6 +320,13 @@ export default function TaskDetailPage() {
         .select('*')
         .eq('task_id', resolvedTaskId)
         .order('created_at'),
+      platform.from('task_docs').select('*').eq('task_id', resolvedTaskId),
+      platform
+        .from('project_docs')
+        .select('*')
+        .eq('project_id', task.project_id)
+        .is('archived_at', null)
+        .order('title', { ascending: true }),
     ]);
 
     const myMembership = (myMembershipRes.data as { role: string } | null) ?? null;
@@ -332,6 +344,14 @@ export default function TaskDetailPage() {
     );
     setParentTask((parentTaskRes.data as Pick<Task, 'id' | 'number' | 'title'> | null) ?? null);
     setTestCases((testCasesRes.data as unknown as TaskTestCase[]) ?? []);
+    const docs = (projectDocsRes.data as ProjectDoc[]) ?? [];
+    setProjectDocs(docs);
+    const docsById = new Map(docs.map((doc) => [doc.id, doc]));
+    setLinkedDocs(
+      ((taskDocsRes.data as Array<{ doc_id: string }>) ?? [])
+        .map((row) => docsById.get(row.doc_id))
+        .filter((doc): doc is ProjectDoc => !!doc)
+    );
 
     const commentRows = (commentsRes.data as unknown as Comment[]) ?? [];
     setComments(commentRows);
@@ -1021,6 +1041,37 @@ export default function TaskDetailPage() {
     setEditingCommentText('');
     await fetchTask();
     toast.success('Comment updated');
+  };
+
+  const linkDoc = async (doc: ProjectDoc) => {
+    if (!task || !user) return;
+    setDocSaving(true);
+    const { error } = await platform.from('task_docs').insert({ task_id: task.id, doc_id: doc.id });
+    setDocSaving(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    setLinkedDocs((prev) => (prev.some((item) => item.id === doc.id) ? prev : [...prev, doc]));
+    setDocPickerOpen(false);
+    toast.success('Document linked');
+  };
+
+  const unlinkDoc = async (doc: ProjectDoc) => {
+    if (!task) return;
+    setDocSaving(true);
+    const { error } = await platform
+      .from('task_docs')
+      .delete()
+      .eq('task_id', task.id)
+      .eq('doc_id', doc.id);
+    setDocSaving(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    setLinkedDocs((prev) => prev.filter((item) => item.id !== doc.id));
+    toast.success('Document unlinked');
   };
 
   const updateTask = async (updates: Partial<Task>) => {
@@ -3097,6 +3148,55 @@ export default function TaskDetailPage() {
             </CardContent>
           </Card>
 
+          {/* Linked Docs */}
+          <Card className="card-hover animate-fade-in-up stagger-3">
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle className="flex items-center gap-2 text-sm">
+                <FileText className="h-4 w-4" />
+                Linked Docs
+              </CardTitle>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => setDocPickerOpen(true)}
+                disabled={projectDocs.length === 0}
+              >
+                <Plus className="mr-1 h-3.5 w-3.5" />
+                Link
+              </Button>
+            </CardHeader>
+            <CardContent>
+              {linkedDocs.length === 0 ? (
+                <p className="py-2 text-center text-xs text-muted-foreground">No documents linked</p>
+              ) : (
+                <div className="space-y-1">
+                  {linkedDocs.map((doc) => (
+                    <div key={doc.id} className="flex items-center gap-1.5">
+                      <Link
+                        href={`/app/projects/${task.project?.slug ?? task.project_id}/docs?doc=${doc.id}`}
+                        className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors hover:bg-accent/40"
+                      >
+                        <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <span className="truncate">{doc.title}</span>
+                      </Link>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                        onClick={() => unlinkDoc(doc)}
+                        disabled={docSaving}
+                        aria-label={`Unlink ${doc.title}`}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
           {/* Activity */}
           <Card className="card-hover animate-fade-in-up stagger-3">
             <CardHeader className="flex flex-row items-center justify-between">
@@ -3151,6 +3251,37 @@ export default function TaskDetailPage() {
           </Card>
         </div>
       </div>
+
+      <Dialog open={docPickerOpen} onOpenChange={setDocPickerOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Link Document</DialogTitle>
+          </DialogHeader>
+          <div className="max-h-80 space-y-1 overflow-y-auto py-2">
+            {projectDocs.filter((doc) => !linkedDocs.some((linked) => linked.id === doc.id)).length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">All project docs are already linked.</p>
+            ) : (
+              projectDocs
+                .filter((doc) => !linkedDocs.some((linked) => linked.id === doc.id))
+                .map((doc) => (
+                  <button
+                    key={doc.id}
+                    type="button"
+                    onClick={() => linkDoc(doc)}
+                    disabled={docSaving}
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm transition-colors hover:bg-accent"
+                  >
+                    <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1 truncate">{doc.title}</span>
+                    {doc.visibility && (
+                      <span className="shrink-0 text-[10px] capitalize text-muted-foreground">{doc.visibility}</span>
+                    )}
+                  </button>
+                ))
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Add subtask */}
       <Dialog

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { List, ListTree, ListTodo, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -8,8 +8,9 @@ import { Input } from '@/components/ui/input';
 import { MultiSelect, type MultiSelectOption } from '@/components/shared/multi-select';
 import { EmptyState } from '@/components/shared/empty-state';
 import { PaginationControls } from '@/components/shared/pagination';
-import { TaskListHeader, TaskListRow } from '@/components/shared/task-list-row';
+import { TaskDocRow, TaskListHeader, TaskListRow } from '@/components/shared/task-list-row';
 import { TaskTreeList } from '@/components/shared/task-tree';
+import { platform } from '@/lib/platform/client';
 import { TASK_PRIORITIES, TASK_STATUSES, TASK_TYPES } from '@/lib/constants';
 import { userLabel } from '@/lib/utils';
 import { useUrlArray, useUrlNumber, useUrlString } from '@/lib/use-url-state';
@@ -19,12 +20,17 @@ const PAGE_SIZE = 20;
 const EMPTY_FILTERS: string[] = [];
 
 export interface ProjectTaskListProps {
-  tasks: Task[];
+  tasks?: Task[];
   title?: string;
   showWorkstreamFilter?: boolean;
   showWorkstreamBadge?: boolean;
   projectSlug?: string;
+  projectId?: string;
+  scopeWorkstreamId?: string;
+  remote?: boolean;
+  refreshKey?: number;
   workstreams?: Array<{ id: string; name: string; slug?: string }>;
+  assigneeOptions?: MultiSelectOption[];
   statusOptions?: MultiSelectOption[];
   statusLabelFor?: (task: Task) => string | undefined;
   emptyTitle?: string;
@@ -32,17 +38,25 @@ export interface ProjectTaskListProps {
   action?: ReactNode;
 }
 
+type TaskDocLink = { id: string; title: string; href: string };
+
 /**
  * Shared task list used by project overview and workstream pages.
  * Filters and layout live in the URL so the view survives refresh and sharing.
+ * When `remote` is enabled, filtering, counting and pagination run in the API.
  */
 export function ProjectTaskList({
-  tasks,
+  tasks = [],
   title = 'Tasks',
   showWorkstreamFilter = false,
   showWorkstreamBadge = false,
   projectSlug,
+  projectId,
+  scopeWorkstreamId,
+  remote = false,
+  refreshKey = 0,
   workstreams = [],
+  assigneeOptions: sharedAssigneeOptions = [],
   statusOptions,
   statusLabelFor,
   emptyTitle = 'No tasks yet',
@@ -58,6 +72,11 @@ export function ProjectTaskList({
   const [taskLayout, setTaskLayout] = useUrlString('taskLayout', 'structured', ['taskPage']);
   const [page, setPage] = useUrlNumber('taskPage');
 
+  const [remoteTasks, setRemoteTasks] = useState<Task[]>([]);
+  const [remoteTotal, setRemoteTotal] = useState(0);
+  const [remoteLoading, setRemoteLoading] = useState(false);
+  const [taskDocs, setTaskDocs] = useState<Record<string, TaskDocLink[]>>({});
+
   const workstreamById = useMemo(
     () => new Map(workstreams.map((workstream) => [workstream.id, workstream])),
     [workstreams]
@@ -66,18 +85,130 @@ export function ProjectTaskList({
   const statuses = statusOptions ?? TASK_STATUSES.map((status) => ({ value: status.value, label: status.label }));
   const structured = taskLayout !== 'flat';
 
+  const applyFilters = (query: ReturnType<typeof platform.from>) => {
+    if (search.trim()) query.ilike('title', search.trim());
+    if (statusFilters.length) query.in('status', statusFilters);
+    if (typeFilters.length) query.in('type', typeFilters);
+    if (priorityFilters.length) query.in('priority', priorityFilters);
+    if (assigneeFilters.length) {
+      const ids = assigneeFilters.filter((value) => value !== '__unassigned__');
+      if (ids.length) query.in('assignee_id', ids);
+      else if (assigneeFilters.includes('__unassigned__')) query.is('assignee_id', null);
+    }
+    if (workstreamFilters.length) {
+      const ids = workstreamFilters.filter((value) => value !== '__none__');
+      if (ids.length) query.in('workstream_id', ids);
+      else if (workstreamFilters.includes('__none__')) query.is('workstream_id', null);
+    }
+    return query;
+  };
+
+  const loadDocsForTasks = async (rows: Task[]) => {
+    if (!rows.length) {
+      setTaskDocs({});
+      return;
+    }
+    const ids = rows.map((task) => task.id);
+    const { data: links } = await platform.from('task_docs').select('*').in('task_id', ids);
+    const linkRows = (links as Array<{ task_id: string; doc_id: string }>) ?? [];
+    const docIds = [...new Set(linkRows.map((link) => link.doc_id))];
+    if (!docIds.length) {
+      setTaskDocs({});
+      return;
+    }
+    const { data: docs } = await platform.from('project_docs').select('id,title').in('id', docIds);
+    const docsById = new Map(
+      ((docs as Array<{ id: string; title: string }>) ?? []).map((doc) => [doc.id, doc])
+    );
+    const grouped: Record<string, TaskDocLink[]> = {};
+    for (const link of linkRows) {
+      const doc = docsById.get(link.doc_id);
+      if (!doc) continue;
+      const list = grouped[link.task_id] ?? [];
+      list.push({
+        id: doc.id,
+        title: doc.title,
+        href: projectSlug
+          ? `/app/projects/${projectSlug}/docs?doc=${doc.id}`
+          : `/app/projects/${projectSlug ?? ''}/docs?doc=${doc.id}`,
+      });
+      grouped[link.task_id] = list;
+    }
+    setTaskDocs(grouped);
+  };
+
+  const filterKey = [
+    search,
+    statusFilters.join(','),
+    typeFilters.join(','),
+    priorityFilters.join(','),
+    assigneeFilters.join(','),
+    workstreamFilters.join(','),
+  ].join('|');
+
+  useEffect(() => {
+    if (!remote || !projectId) return;
+    let cancelled = false;
+    setRemoteLoading(true);
+    void (async () => {
+      const makeBase = () => {
+        const base = platform
+          .from('tasks')
+          .select('*, milestone:milestones(*), assignee:profiles!assignee_id(*), reporter:profiles!reporter_id(*)')
+          .eq('project_id', projectId)
+          .is('deleted_at', null)
+          .is('archived_at', null);
+        return scopeWorkstreamId ? base.eq('workstream_id', scopeWorkstreamId) : base;
+      };
+      const rangeFrom = (page - 1) * PAGE_SIZE;
+      const dataQuery = applyFilters(makeBase()).order('updated_at', { ascending: false }).range(
+        rangeFrom,
+        rangeFrom + PAGE_SIZE - 1
+      );
+      const countBase = platform
+        .from('tasks')
+        .select('id', { count: 'exact', head: true })
+        .eq('project_id', projectId)
+        .is('deleted_at', null)
+        .is('archived_at', null);
+      const countQuery = applyFilters(
+        scopeWorkstreamId ? countBase.eq('workstream_id', scopeWorkstreamId) : countBase
+      );
+      const [dataRes, countRes] = await Promise.all([dataQuery, countQuery]);
+      if (cancelled) return;
+      const rows = (dataRes.data as Task[]) ?? [];
+      setRemoteTasks(rows);
+      setRemoteTotal(countRes.count ?? rows.length);
+      await loadDocsForTasks(rows);
+      if (!cancelled) setRemoteLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remote, projectId, scopeWorkstreamId, page, filterKey, refreshKey]);
+
+  useEffect(() => {
+    if (remote || tasks.length === 0) return;
+    void loadDocsForTasks(tasks);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remote, tasks, projectSlug]);
+
+  const currentTasks = remote ? remoteTasks : tasks;
+
   const assigneeOptions = useMemo(() => {
     const people = new Map<string, string>();
-    for (const task of tasks) {
+    for (const task of currentTasks) {
       if (task.assignee) people.set(task.assignee.id, userLabel(task.assignee));
     }
+    for (const option of sharedAssigneeOptions) people.set(option.value, option.label);
     return [...people.entries()].map(([value, label]) => ({ value, label }));
-  }, [tasks]);
+  }, [currentTasks, sharedAssigneeOptions]);
 
   const workstreamOptions = useMemo(() => {
     const counts = new Map<string, number>();
     let withoutWorkstream = 0;
-    for (const task of tasks) {
+    for (const task of currentTasks) {
       if (task.workstream_id) {
         counts.set(task.workstream_id, (counts.get(task.workstream_id) ?? 0) + 1);
       } else {
@@ -93,18 +224,19 @@ export function ProjectTaskList({
       options.push({ value: '__none__', label: 'No workstream', hint: String(withoutWorkstream) });
     }
     return options;
-  }, [tasks, workstreams]);
+  }, [currentTasks, workstreams]);
 
   const statusSelectOptions = useMemo(
     () =>
       statuses.map((status) => ({
         ...status,
-        hint: String(tasks.filter((task) => task.status === status.value).length),
+        hint: String(currentTasks.filter((task) => task.status === status.value).length),
       })),
-    [statuses, tasks]
+    [statuses, currentTasks]
   );
 
   const filtered = useMemo(() => {
+    if (remote) return remoteTasks;
     const term = search.trim().toLowerCase();
     return tasks.filter((task) => {
       if (term && !task.title.toLowerCase().includes(term)) return false;
@@ -121,15 +253,16 @@ export function ProjectTaskList({
       }
       return true;
     });
-  }, [tasks, search, statusFilters, typeFilters, priorityFilters, assigneeFilters, workstreamFilters]);
+  }, [remote, remoteTasks, tasks, search, statusFilters, typeFilters, priorityFilters, assigneeFilters, workstreamFilters]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const total = remote ? remoteTotal : filtered.length;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   useEffect(() => {
-    if (!structured && page > totalPages) setPage(1);
-  }, [structured, page, totalPages, setPage]);
+    if (page > totalPages && !remoteLoading) setPage(1);
+  }, [page, totalPages, remoteLoading, setPage]);
 
-  const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const pageItems = remote ? remoteTasks : filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const workstreamLabelFor = (task: Task) => {
     if (!showWorkstreamBadge) return undefined;
@@ -152,12 +285,18 @@ export function ProjectTaskList({
     return `/app/projects/${projectSlug}/workstreams/${workstreamSlug}/milestones/${task.milestone.slug}`;
   };
 
+  const countLabel = remote
+    ? String(total)
+    : filtered.length === tasks.length
+      ? String(tasks.length)
+      : `${filtered.length} of ${tasks.length}`;
+
   return (
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 px-4 pb-2 sm:px-6">
         <CardTitle className="flex items-center gap-2 text-sm">
           <ListTodo className="h-4 w-4" />
-          {title} ({filtered.length === tasks.length ? tasks.length : `${filtered.length} of ${tasks.length}`})
+          {title} ({countLabel})
         </CardTitle>
         {action}
       </CardHeader>
@@ -238,11 +377,19 @@ export function ProjectTaskList({
           )}
         </div>
 
-        {filtered.length === 0 ? (
+        {remoteLoading && remoteTasks.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">Loading tasks...</p>
+        ) : filtered.length === 0 && total === 0 ? (
           <EmptyState
             icon={ListTodo}
-            title={tasks.length === 0 ? emptyTitle : 'No tasks match filters'}
-            description={tasks.length === 0 ? emptyDescription : 'Try adjusting the filters.'}
+            title={emptyTitle}
+            description={emptyDescription}
+          />
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={ListTodo}
+            title="No tasks match filters"
+            description="Try adjusting the filters."
           />
         ) : structured ? (
           <div className="overflow-hidden rounded-lg border border-border/70">
@@ -253,6 +400,7 @@ export function ProjectTaskList({
               workstreamHrefFor={workstreamHrefFor}
               milestoneLabelFor={milestoneLabelFor}
               milestoneHrefFor={milestoneHrefFor}
+              docsFor={(task) => taskDocs[task.id]}
             />
           </div>
         ) : (
@@ -260,22 +408,26 @@ export function ProjectTaskList({
             <TaskListHeader className="border-b border-border/70 bg-muted/30" />
             <div className="divide-y divide-border/60">
               {pageItems.map((task) => (
-                <TaskListRow
-                  key={task.id}
-                  task={task}
-                  statusLabel={statusLabelFor?.(task)}
-                  workstreamLabel={workstreamLabelFor(task)}
-                  workstreamHref={workstreamHrefFor(task)}
-                  milestoneLabel={milestoneLabelFor(task)}
-                  milestoneHref={milestoneHrefFor(task)}
-                />
+                <Fragment key={task.id}>
+                  <TaskListRow
+                    task={task}
+                    statusLabel={statusLabelFor?.(task)}
+                    workstreamLabel={workstreamLabelFor(task)}
+                    workstreamHref={workstreamHrefFor(task)}
+                    milestoneLabel={milestoneLabelFor(task)}
+                    milestoneHref={milestoneHrefFor(task)}
+                  />
+                  {taskDocs[task.id]?.map((doc) => (
+                    <TaskDocRow key={doc.id} doc={doc} className="pl-12" />
+                  ))}
+                </Fragment>
               ))}
             </div>
           </div>
         )}
 
-        {!structured && (
-          <PaginationControls page={page} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
+        {(!structured || remote) && (
+          <PaginationControls page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} />
         )}
       </CardContent>
     </Card>

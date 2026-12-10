@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { FileText } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { PriorityBadge, StatusBadge, TypeBadge } from '@/components/shared/badges';
 import { UserAvatar } from '@/components/shared/user-avatar';
@@ -18,6 +19,12 @@ interface TaskListRowProps {
   milestoneLabel?: string;
   milestoneHref?: string;
   className?: string;
+}
+
+export interface TaskDocRef {
+  id: string;
+  title: string;
+  href: string;
 }
 
 function MetaBadge({
@@ -147,6 +154,25 @@ export function TaskListRow({
         />
       </div>
     </div>
+  );
+}
+
+export function TaskDocRow({ doc, className }: { doc: TaskDocRef; className?: string }) {
+  return (
+    <Link
+      href={doc.href}
+      className={cn(
+        'flex items-center gap-2 px-3 py-1.5 text-xs transition-colors hover:bg-secondary/50',
+        className
+      )}
+    >
+      <Badge variant="outline" className="shrink-0 gap-1 text-[10px]">
+        <FileText className="h-3 w-3" />
+        Doc
+      </Badge>
+      <span className="min-w-0 flex-1 truncate text-sm">{doc.title}</span>
+      <span className="shrink-0 text-[10px] text-muted-foreground">Linked document</span>
+    </Link>
   );
 }
 

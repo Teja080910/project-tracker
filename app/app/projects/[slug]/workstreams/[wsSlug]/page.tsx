@@ -601,8 +601,11 @@ export default function WorkstreamDetailPage() {
       </Card>
 
       <ProjectTaskList
-        tasks={tasks}
+        projectId={project.id}
+        scopeWorkstreamId={workstream.id}
+        remote
         projectSlug={projectSlug}
+        workstreams={[workstream]}
         title="Tasks"
         statusOptions={getTaskStatusesForWorkstream(workstream.kind_key)}
         statusLabelFor={(task) => getTaskStatusLabelForWorkstream(task.status, workstream.kind_key)}

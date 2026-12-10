@@ -39,6 +39,7 @@ import {
 } from '@/components/ui/dialog';
 import { BackButton } from '@/components/shared/back-button';
 import { DatePicker } from '@/components/shared/date-picker';
+import { MultiSelect } from '@/components/shared/multi-select';
 import { ProjectTaskList } from '@/components/shared/project-task-list';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { platform } from '@/lib/platform/client';
@@ -58,7 +59,7 @@ import {
 } from '@/lib/constants';
 import { formatDate } from '@/lib/utils';
 import { toast } from 'sonner';
-import type { Milestone, Project, ProjectMember, Task, Team, Workstream } from '@/lib/types';
+import type { Milestone, Project, ProjectDoc, ProjectMember, Task, Team, Workstream } from '@/lib/types';
 
 const WORKSTREAM_KIND_KEYS = ['general', 'development', 'deployment', 'marketing', 'finance', 'operations'];
 
@@ -72,7 +73,8 @@ export default function ProjectDetailPage() {
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const [projectDocs, setProjectDocs] = useState<ProjectDoc[]>([]);
+  const [taskListVersion, setTaskListVersion] = useState(0);
   const [kindLabel, setKindLabel] = useState('');
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamRole, setTeamRole] = useState<string | null>(null);
@@ -95,6 +97,7 @@ export default function ProjectDetailPage() {
   const [taskPriority, setTaskPriority] = useState<Task['priority']>('medium');
   const [taskAssignee, setTaskAssignee] = useState('none');
   const [taskDueDate, setTaskDueDate] = useState('');
+  const [taskDocIds, setTaskDocIds] = useState<string[]>([]);
   const [taskSaving, setTaskSaving] = useState(false);
   const [newWorkstreamOpen, setNewWorkstreamOpen] = useState(false);
   const [newWorkstreamName, setNewWorkstreamName] = useState('');
@@ -127,7 +130,7 @@ export default function ProjectDetailPage() {
     }
     const pid = projectRow.id;
 
-    const [membersRes, workstreamsRes, milestonesRes, teamAccess, teamRes, tasksRes] = await Promise.all([
+    const [membersRes, workstreamsRes, milestonesRes, docsRes, teamAccess, teamRes] = await Promise.all([
       platform
         .from('project_members')
         .select('*, profile:profiles(*)')
@@ -140,28 +143,22 @@ export default function ProjectDetailPage() {
         .eq('project_id', pid)
         .is('archived_at', null)
         .order('position', { ascending: true }),
+      platform
+        .from('project_docs')
+        .select('*')
+        .eq('project_id', pid)
+        .is('archived_at', null)
+        .order('title', { ascending: true }),
       loadTeamAccess(user.id),
       isGlobalAdmin(profile)
         ? platform.from('teams').select('*').order('name', { ascending: true })
         : Promise.resolve({ data: [] as Team[] }),
-      platform
-        .from('tasks')
-        .select('*, milestone:milestones(*), assignee:profiles!assignee_id(*), reporter:profiles!reporter_id(*)')
-        .eq('project_id', pid)
-        .is('deleted_at', null)
-        .is('archived_at', null)
-        .order('updated_at', { ascending: false }),
     ]);
 
     const visibleStreams = ((workstreamsRes.data as Workstream[]) ?? []).filter((stream) => !stream.archived_at);
-    const visibleStreamIds = new Set(visibleStreams.map((stream) => stream.id));
     setWorkstreams(visibleStreams);
     setMilestones((milestonesRes.data as Milestone[]) ?? []);
-    setTasks(
-      ((tasksRes.data as Task[]) ?? []).filter(
-        (task) => !task.workstream_id || visibleStreamIds.has(task.workstream_id)
-      )
-    );
+    setProjectDocs((docsRes.data as ProjectDoc[]) ?? []);
     setMembers((membersRes.data as unknown as ProjectMember[]) ?? []);
 
     const myMembership = (membersRes.data as unknown as ProjectMember[])?.find((m: any) => m.user_id === user.id);
@@ -323,6 +320,7 @@ export default function ProjectDetailPage() {
     setTaskPriority('medium');
     setTaskAssignee('none');
     setTaskDueDate('');
+    setTaskDocIds([]);
     setNewWorkstreamOpen(false);
     setNewWorkstreamName('');
     setNewWorkstreamKind(
@@ -338,28 +336,60 @@ export default function ProjectDetailPage() {
   };
 
   const createTask = async () => {
-    if (!project || !user || !taskTitle.trim()) return;
-    setTaskSaving(true);
-    const { error } = await platform.from('tasks').insert({
-      project_id: project.id,
-      workstream_id: taskWorkstreamId === 'none' ? null : taskWorkstreamId,
-      milestone_id: taskMilestoneId === 'none' ? null : taskMilestoneId,
-      version_id: null,
-      title: taskTitle.trim(),
-      type: taskType,
-      status: 'open',
-      priority: taskPriority,
-      assignee_id: taskAssignee === 'none' ? null : taskAssignee,
-      reporter_id: user.id,
-      due_date: taskDueDate || null,
-    });
-    setTaskSaving(false);
-    if (error) {
-      toast.error(error.message);
+    if (!project || !user) return;
+    if (!taskTitle.trim()) {
+      toast.error('Title is required');
       return;
     }
+    if (taskWorkstreamId === 'none') {
+      toast.error('Workstream is required');
+      return;
+    }
+    if (taskMilestoneId === 'none') {
+      toast.error('Milestone is required');
+      return;
+    }
+    if (taskAssignee === 'none') {
+      toast.error('Assignee is required');
+      return;
+    }
+    setTaskSaving(true);
+    const { data, error } = await platform
+      .from('tasks')
+      .insert({
+        project_id: project.id,
+        workstream_id: taskWorkstreamId === 'none' ? null : taskWorkstreamId,
+        milestone_id: taskMilestoneId === 'none' ? null : taskMilestoneId,
+        version_id: null,
+        title: taskTitle.trim(),
+        type: taskType,
+        status: 'open',
+        priority: taskPriority,
+        assignee_id: taskAssignee === 'none' ? null : taskAssignee,
+        reporter_id: user.id,
+        due_date: taskDueDate || null,
+      })
+      .select()
+      .single();
+    if (error || !data) {
+      setTaskSaving(false);
+      toast.error(error?.message ?? 'Could not create task');
+      return;
+    }
+    const created = data as Task;
+    if (taskDocIds.length) {
+      const results = await Promise.all(
+        taskDocIds.map((docId) =>
+          platform.from('task_docs').insert({ task_id: created.id, doc_id: docId })
+        )
+      );
+      if (results.some((result) => result.error)) {
+        toast.error('Task created, but some documents could not be linked');
+      }
+    }
+    setTaskSaving(false);
     setTaskDialogOpen(false);
-    await fetchProject();
+    setTaskListVersion((version) => version + 1);
     toast.success('Task created');
   };
 
@@ -469,9 +499,22 @@ export default function ProjectDetailPage() {
   const taskMilestoneOptions = milestones.filter(
     (milestone) => taskWorkstreamId !== 'none' && milestone.workstream_id === taskWorkstreamId
   );
-  const taskAssignees = members
+  const memberAssignees = members
     .map((member) => member.profile)
     .filter((person): person is NonNullable<ProjectMember['profile']> => !!person);
+  const taskAssignees =
+    profile && !memberAssignees.some((person) => person.id === profile.id)
+      ? [...memberAssignees, profile]
+      : memberAssignees;
+  const taskAssigneeOptions = taskAssignees.map((person) => ({
+    value: person.id,
+    label: person.full_name ?? person.email,
+  }));
+  const canCreateTask =
+    !!taskTitle.trim() &&
+    taskWorkstreamId !== 'none' &&
+    taskMilestoneId !== 'none' &&
+    taskAssignee !== 'none';
   const hasAccess =
     globalAdmin ||
     myRole !== null ||
@@ -708,8 +751,11 @@ export default function ProjectDetailPage() {
 
       <div className="animate-fade-in-up stagger-1">
         <ProjectTaskList
-          tasks={tasks}
+          projectId={project.id}
+          remote
+          refreshKey={taskListVersion}
           workstreams={workstreams}
+          assigneeOptions={taskAssigneeOptions}
           projectSlug={projectSlug}
           title="All Tasks"
           showWorkstreamFilter
@@ -746,7 +792,7 @@ export default function ProjectDetailPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="text-sm font-medium">Workstream</label>
+                  <label className="text-sm font-medium">Workstream *</label>
                   <Button
                     type="button"
                     variant="ghost"
@@ -823,7 +869,7 @@ export default function ProjectDetailPage() {
               </div>
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="text-sm font-medium">Milestone</label>
+                  <label className="text-sm font-medium">Milestone *</label>
                   <Button
                     type="button"
                     variant="ghost"
@@ -886,7 +932,7 @@ export default function ProjectDetailPage() {
                 )}
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium">Type</label>
+                <label className="text-sm font-medium">Type *</label>
                 <Select value={taskType} onValueChange={(value) => setTaskType(value as Task['type'])}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -911,7 +957,7 @@ export default function ProjectDetailPage() {
                 </Select>
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium">Assignee</label>
+                <label className="text-sm font-medium">Assignee *</label>
                 <Select value={taskAssignee} onValueChange={setTaskAssignee}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -929,12 +975,24 @@ export default function ProjectDetailPage() {
                 <DatePicker value={taskDueDate} onChange={setTaskDueDate} placeholder="No due date" />
               </div>
             </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Linked Docs</label>
+              <MultiSelect
+                options={projectDocs.map((doc) => ({ value: doc.id, label: doc.title }))}
+                selected={taskDocIds}
+                onChange={setTaskDocIds}
+                placeholder={projectDocs.length ? 'Link documents...' : 'No project docs yet'}
+                searchPlaceholder="Search documents..."
+                emptyText="No documents found."
+                className="w-full"
+              />
+            </div>
           </div>
           <DialogFooter>
             <DialogClose asChild>
               <Button variant="outline">Cancel</Button>
             </DialogClose>
-            <Button onClick={createTask} disabled={taskSaving || !taskTitle.trim()}>
+            <Button onClick={createTask} disabled={taskSaving || !canCreateTask}>
               {taskSaving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Create Task
             </Button>

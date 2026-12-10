@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { TaskListRow } from '@/components/shared/task-list-row';
+import { TaskDocRow, TaskListRow } from '@/components/shared/task-list-row';
 import type { Task } from '@/lib/types';
 
 interface TaskTreeListProps {
@@ -12,6 +12,7 @@ interface TaskTreeListProps {
   workstreamHrefFor?: (task: Task) => string | undefined;
   milestoneLabelFor?: (task: Task) => string | undefined;
   milestoneHrefFor?: (task: Task) => string | undefined;
+  docsFor?: (task: Task) => Array<{ id: string; title: string; href: string }> | undefined;
 }
 
 /** Story -> Task -> Subtask tree based on task.parent_id. */
@@ -22,6 +23,7 @@ export function TaskTreeList({
   workstreamHrefFor,
   milestoneLabelFor,
   milestoneHrefFor,
+  docsFor,
 }: TaskTreeListProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
@@ -84,6 +86,16 @@ export function TaskTreeList({
               className="min-w-0 flex-1"
             />
           </div>
+          {docsFor?.(task)?.length ? (
+            <div
+              className="space-y-0.5"
+              style={{ marginLeft: `${depth * 16 + 24}px` }}
+            >
+              {docsFor(task)!.map((doc) => (
+                <TaskDocRow key={doc.id} doc={doc} />
+              ))}
+            </div>
+          ) : null}
         </div>
         {!isCollapsed && children.length > 0 && (
           <div>{children.map((child) => renderNode(child, depth + 1))}</div>
