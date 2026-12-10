@@ -365,8 +365,16 @@ export default function ProjectDetailPage() {
           {project.kind_key && (
             <Badge variant="outline" className="text-xs">{kindLabel || getProjectKindLabel(project.kind_key)}</Badge>
           )}
-          {project.team?.name && (
-            <Badge variant="secondary" className="hidden text-xs sm:inline-flex">{project.team.name}</Badge>
+          {project.team?.name && project.team.slug && (
+            <Link
+              href={`/app/teams/${project.team.slug}`}
+              className="hidden shrink-0 sm:inline-flex"
+              aria-label={`Open team ${project.team.name}`}
+            >
+              <Badge variant="secondary" className="text-xs transition-colors hover:bg-secondary/80">
+                {project.team.name}
+              </Badge>
+            </Link>
           )}
           {project.client_name && (
             <span className="truncate text-sm text-muted-foreground">Client: {project.client_name}</span>

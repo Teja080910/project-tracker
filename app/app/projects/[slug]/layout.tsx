@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { FolderKanban } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { BackButton } from '@/components/shared/back-button';
 import { ProjectTabs } from '@/components/shared/project-tabs';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
@@ -21,7 +22,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
   const loadProject = useCallback(async () => {
     if (!user) return;
     setLoading(true);
-    const { data } = await platform.from('projects').select('*').eq('slug', projectSlug).maybeSingle();
+    const { data } = await platform.from('projects').select('*, team:teams(*)').eq('slug', projectSlug).maybeSingle();
     setProject((data as Project | null) ?? null);
     setLoading(false);
   }, [user, projectSlug]);
@@ -33,6 +34,10 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3 animate-fade-in-up">
+        <BackButton
+          fallbackHref={project?.team?.slug ? `/app/teams/${project.team.slug}` : '/app/teams'}
+          className="shrink-0"
+        />
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
           <FolderKanban className="h-[18px] w-[18px]" />
         </div>
