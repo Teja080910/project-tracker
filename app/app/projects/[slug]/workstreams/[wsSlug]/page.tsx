@@ -8,7 +8,6 @@ import {
   ArchiveRestore,
   Flag,
   Layers3,
-  ListTodo,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -36,7 +35,7 @@ import { UserAvatar } from '@/components/shared/user-avatar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { MultiSelect } from '@/components/shared/multi-select';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
-import { TaskListHeader, TaskListRow } from '@/components/shared/task-list-row';
+import { ProjectTaskList } from '@/components/shared/project-task-list';
 import {
   Select,
   SelectContent,
@@ -57,6 +56,7 @@ import { useAuth } from '@/lib/auth-context';
 import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
 import {
   getRoleLabel,
+  getTaskStatusesForWorkstream,
   getTaskStatusLabelForWorkstream,
   getWorkstreamKindLabel,
   getWorkstreamRoles,
@@ -228,10 +228,6 @@ export default function WorkstreamDetailPage() {
     if (milestoneStatusFilters.length > 0 && !milestoneStatusFilters.includes(milestone.status)) return false;
     return true;
   });
-  const activeMilestoneIds = new Set(milestones.map((milestone) => milestone.id));
-  const tasksOutsideMilestones = tasks.filter(
-    (task) => !task.milestone_id || !activeMilestoneIds.has(task.milestone_id)
-  );
   const statusColor = (key: string) =>
     STATUS_COLORS[getWorkstreamStatusMeta(key).color] ?? STATUS_COLORS.gray;
   const openWorkstreamEdit = () => {
@@ -604,33 +600,14 @@ export default function WorkstreamDetailPage() {
         </CardContent>
       </Card>
 
-      {tasksOutsideMilestones.length > 0 && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-sm">
-              <ListTodo className="h-4 w-4" />
-              Tasks without a milestone ({tasksOutsideMilestones.length})
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-xs text-muted-foreground">
-              Assigned to this workstream but not to an active milestone. Open a task to assign one.
-            </p>
-            <div className="overflow-hidden rounded-lg border border-border/70">
-              <TaskListHeader className="border-b border-border/70 bg-muted/30" />
-              <div className="divide-y divide-border/60">
-                {tasksOutsideMilestones.map((task) => (
-                  <TaskListRow
-                    key={task.id}
-                    task={task}
-                    statusLabel={getTaskStatusLabelForWorkstream(task.status, workstream.kind_key)}
-                  />
-                ))}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      <ProjectTaskList
+        tasks={tasks}
+        title="Tasks"
+        statusOptions={getTaskStatusesForWorkstream(workstream.kind_key)}
+        statusLabelFor={(task) => getTaskStatusLabelForWorkstream(task.status, workstream.kind_key)}
+        emptyTitle="No tasks in this workstream"
+        emptyDescription="Tasks assigned to this workstream appear here."
+      />
 
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-2">

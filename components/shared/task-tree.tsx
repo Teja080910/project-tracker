@@ -8,10 +8,11 @@ import type { Task } from '@/lib/types';
 interface TaskTreeListProps {
   tasks: Task[];
   statusLabelFor?: (task: Task) => string | undefined;
+  workstreamLabelFor?: (task: Task) => string | undefined;
 }
 
 /** Story -> Task -> Subtask tree based on task.parent_id. */
-export function TaskTreeList({ tasks, statusLabelFor }: TaskTreeListProps) {
+export function TaskTreeList({ tasks, statusLabelFor, workstreamLabelFor }: TaskTreeListProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
   const { roots, childrenByParent } = useMemo(() => {
@@ -66,6 +67,7 @@ export function TaskTreeList({ tasks, statusLabelFor }: TaskTreeListProps) {
             <TaskListRow
               task={task}
               statusLabel={statusLabelFor?.(task)}
+              workstreamLabel={workstreamLabelFor?.(task)}
               className="min-w-0 flex-1"
             />
           </div>

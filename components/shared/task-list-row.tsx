@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { Badge } from '@/components/ui/badge';
 import { PriorityBadge, StatusBadge, TypeBadge } from '@/components/shared/badges';
 import { UserAvatar } from '@/components/shared/user-avatar';
 import { cn } from '@/lib/utils';
@@ -12,10 +13,11 @@ const DESKTOP_ROW_GRID =
 interface TaskListRowProps {
   task: Task;
   statusLabel?: string;
+  workstreamLabel?: string;
   className?: string;
 }
 
-export function TaskListRow({ task, statusLabel, className }: TaskListRowProps) {
+export function TaskListRow({ task, statusLabel, workstreamLabel, className }: TaskListRowProps) {
   return (
     <Link
       href={`/app/tasks/${task.number}`}
@@ -28,8 +30,20 @@ export function TaskListRow({ task, statusLabel, className }: TaskListRowProps) 
       <div className="flex items-start justify-between gap-2 lg:contents">
         <div className="flex min-w-0 flex-1 items-baseline gap-1.5 lg:contents">
           <span className="shrink-0 text-xs tabular-nums text-muted-foreground lg:order-2">#{task.number}</span>
-          <span className="line-clamp-2 min-w-0 text-sm font-medium leading-snug lg:order-3 lg:line-clamp-1 lg:font-normal">
-            {task.title}
+          <span className="order-first min-w-0 basis-full lg:order-3">
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="line-clamp-2 min-w-0 text-sm font-medium leading-snug lg:line-clamp-1 lg:font-normal">
+                {task.title}
+              </span>
+              {workstreamLabel && (
+                <Badge
+                  variant="secondary"
+                  className="hidden max-w-[10rem] shrink-0 truncate text-[10px] font-normal sm:inline-flex lg:ml-auto"
+                >
+                  {workstreamLabel}
+                </Badge>
+              )}
+            </span>
           </span>
         </div>
         <span
@@ -45,6 +59,14 @@ export function TaskListRow({ task, statusLabel, className }: TaskListRowProps) 
       </div>
       <div className="flex flex-wrap items-center gap-1.5 lg:contents">
         <TypeBadge type={task.type} className="shrink-0 lg:order-1 lg:justify-self-start" />
+        {workstreamLabel && (
+          <Badge
+            variant="secondary"
+            className="max-w-[9rem] shrink-0 truncate text-[10px] font-normal sm:hidden"
+          >
+            {workstreamLabel}
+          </Badge>
+        )}
         <PriorityBadge priority={task.priority} className="shrink-0 lg:order-4 lg:justify-self-end" />
         <StatusBadge
           status={task.status}

@@ -22,7 +22,6 @@ import {
   BookOpen,
   Lock,
   Send,
-  ListTodo,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -47,7 +46,7 @@ import {
   DialogClose,
 } from '@/components/ui/dialog';
 import { BackButton } from '@/components/shared/back-button';
-import { TaskListHeader, TaskListRow } from '@/components/shared/task-list-row';
+import { ProjectTaskList } from '@/components/shared/project-task-list';
 import { UserAvatar } from '@/components/shared/user-avatar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
@@ -61,6 +60,7 @@ import {
   getProjectKindLabel,
   getProjectStatusMeta,
   getRoleLabel,
+  getTaskStatusLabelForWorkstream,
   getWorkflowTemplateForKind,
   loadTrackerConfig,
 } from '@/lib/constants';
@@ -77,7 +77,7 @@ export default function ProjectDetailPage() {
   const [project, setProject] = useState<Project | null>(null);
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
-  const [outsideTasks, setOutsideTasks] = useState<Task[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
   const [workstreamOwners, setWorkstreamOwners] = useState<Record<string, Profile>>({});
   const [kindLabel, setKindLabel] = useState('');
   const [allProfiles, setAllProfiles] = useState<Profile[]>([]);
@@ -135,7 +135,7 @@ export default function ProjectDetailPage() {
     }
     const pid = projectRow.id;
 
-    const [membersRes, workstreamsRes, teamAccess, teamRes, outsideTasksRes] = await Promise.all([
+    const [membersRes, workstreamsRes, teamAccess, teamRes, tasksRes] = await Promise.all([
       platform
         .from('project_members')
         .select('*, profile:profiles(*)')
@@ -148,18 +148,21 @@ export default function ProjectDetailPage() {
         : Promise.resolve({ data: [] as Team[] }),
       platform
         .from('tasks')
-        .select('*, assignee:profiles!assignee_id(*)')
+        .select('*, assignee:profiles!assignee_id(*), reporter:profiles!reporter_id(*)')
         .eq('project_id', pid)
-        .is('workstream_id', null)
         .is('deleted_at', null)
         .is('archived_at', null)
-        .order('updated_at', { ascending: false })
-        .limit(50),
+        .order('updated_at', { ascending: false }),
     ]);
 
     const visibleStreams = ((workstreamsRes.data as Workstream[]) ?? []).filter((stream) => !stream.archived_at);
+    const visibleStreamIds = new Set(visibleStreams.map((stream) => stream.id));
     setWorkstreams(visibleStreams);
-    setOutsideTasks((outsideTasksRes.data as Task[]) ?? []);
+    setTasks(
+      ((tasksRes.data as Task[]) ?? []).filter(
+        (task) => !task.workstream_id || visibleStreamIds.has(task.workstream_id)
+      )
+    );
     const ownerIds = [...new Set(visibleStreams.map((stream) => stream.owner_id).filter(Boolean))] as string[];
     if (ownerIds.length) {
       const { data: ownerData } = await platform.from('profiles').select('*').in('id', ownerIds);
@@ -575,6 +578,7 @@ export default function ProjectDetailPage() {
   }
 
   const statusMeta = getProjectStatusMeta(project.status);
+  const workstreamKindById = new Map(workstreams.map((stream) => [stream.id, stream.kind_key]));
   const hasAccess =
     globalAdmin ||
     myRole !== null ||
@@ -925,29 +929,20 @@ export default function ProjectDetailPage() {
         )}
       </div>
 
-      {outsideTasks.length > 0 && (
-        <div className="space-y-3 animate-fade-in-up stagger-1">
-          <h3 className="flex items-center gap-2 text-sm font-medium">
-            <ListTodo className="h-4 w-4" />
-            Tasks outside workstreams ({outsideTasks.length})
-          </h3>
-          <Card>
-            <CardContent className="space-y-3 pt-4">
-              <p className="text-xs text-muted-foreground">
-                These tasks are not in a workstream yet. Open one to move it into a workstream and milestone.
-              </p>
-              <div className="overflow-hidden rounded-lg border border-border/70">
-                <TaskListHeader className="border-b border-border/70 bg-muted/30" />
-                <div className="divide-y divide-border/60">
-                  {outsideTasks.map((task) => (
-                    <TaskListRow key={task.id} task={task} />
-                  ))}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
+      <div className="animate-fade-in-up stagger-1">
+        <ProjectTaskList
+          tasks={tasks}
+          workstreams={workstreams}
+          title="All Tasks"
+          showWorkstreamFilter
+          showWorkstreamBadge
+          statusLabelFor={(task) =>
+            getTaskStatusLabelForWorkstream(task.status, workstreamKindById.get(task.workstream_id ?? ''))
+          }
+          emptyTitle="No tasks yet"
+          emptyDescription="Tasks created in this project appear here, including tasks outside workstreams."
+        />
+      </div>
 
       {/* Members */}
       <div className="space-y-4 animate-fade-in-up stagger-1">

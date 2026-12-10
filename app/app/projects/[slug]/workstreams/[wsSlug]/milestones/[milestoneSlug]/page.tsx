@@ -105,7 +105,7 @@ export default function MilestoneDetailPage() {
   const [priorityFilters, setPriorityFilters] = useUrlArray('priority', [], ['page']);
   const [assigneeFilters, setAssigneeFilters] = useUrlArray('assignee', [], ['page']);
   const [page, setPage] = useUrlNumber('page');
-  const [taskLayout, setTaskLayout] = useState<'flat' | 'structured'>('flat');
+  const [taskLayout, setTaskLayout] = useUrlString('layout', 'structured', ['page']);
 
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
   const [taskTitle, setTaskTitle] = useState('');

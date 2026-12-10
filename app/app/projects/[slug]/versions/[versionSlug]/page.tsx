@@ -105,7 +105,7 @@ function VersionDetailContent() {
   const [filterPriority, setFilterPriority] = useState<string>(() => searchParams.get('priority') ?? 'all');
   const [filterAssignee, setFilterAssignee] = useState<string>(() => searchParams.get('assignee') ?? 'all');
   const [taskView, setTaskView] = useState<'active' | 'deleted'>(() => (searchParams.get('view') === 'deleted' ? 'deleted' : 'active'));
-  const [taskLayout, setTaskLayout] = useState<'flat' | 'structured'>(() => (searchParams.get('layout') === 'structured' ? 'structured' : 'flat'));
+  const [taskLayout, setTaskLayout] = useState<'flat' | 'structured'>(() => (searchParams.get('layout') === 'flat' ? 'flat' : 'structured'));
   const [collapsedTasks, setCollapsedTasks] = useState<Set<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editName, setEditName] = useState('');
@@ -164,11 +164,12 @@ function VersionDetailContent() {
     [updateParams]
   );
 
-  // Keep local page in sync when the URL changes (back/forward, direct link)
+  // Keep local page and layout in sync when the URL changes (back/forward, direct link)
   useEffect(() => {
     const p = Number.parseInt(searchParams.get('page') ?? '1', 10);
     const next = Number.isFinite(p) && p > 0 ? p : 1;
     setPage((prev) => (prev === next ? prev : next));
+    setTaskLayout(searchParams.get('layout') === 'flat' ? 'flat' : 'structured');
   }, [searchParams]);
 
   // New task modal state
@@ -1098,7 +1099,7 @@ function VersionDetailContent() {
             className="h-8 gap-1.5 px-2.5 text-xs"
             onClick={() => {
               setTaskLayout('flat');
-              updateParams({ layout: '' });
+              updateParams({ layout: 'flat' });
             }}
           >
             <List className="h-3.5 w-3.5" />
@@ -1111,7 +1112,7 @@ function VersionDetailContent() {
             className="h-8 gap-1.5 px-2.5 text-xs"
             onClick={() => {
               setTaskLayout('structured');
-              updateParams({ layout: 'structured' });
+              updateParams({ layout: '' });
             }}
           >
             <ListTree className="h-3.5 w-3.5" />
