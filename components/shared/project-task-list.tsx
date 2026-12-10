@@ -23,7 +23,8 @@ export interface ProjectTaskListProps {
   title?: string;
   showWorkstreamFilter?: boolean;
   showWorkstreamBadge?: boolean;
-  workstreams?: Array<{ id: string; name: string }>;
+  projectSlug?: string;
+  workstreams?: Array<{ id: string; name: string; slug?: string }>;
   statusOptions?: MultiSelectOption[];
   statusLabelFor?: (task: Task) => string | undefined;
   emptyTitle?: string;
@@ -39,6 +40,7 @@ export function ProjectTaskList({
   title = 'Tasks',
   showWorkstreamFilter = false,
   showWorkstreamBadge = false,
+  projectSlug,
   workstreams = [],
   statusOptions,
   statusLabelFor,
@@ -131,6 +133,21 @@ export function ProjectTaskList({
     if (!showWorkstreamBadge) return undefined;
     if (!task.workstream_id) return 'No workstream';
     return workstreamById.get(task.workstream_id)?.name;
+  };
+
+  const workstreamHrefFor = (task: Task) => {
+    if (!projectSlug || !task.workstream_id) return undefined;
+    const slug = workstreamById.get(task.workstream_id)?.slug;
+    return slug ? `/app/projects/${projectSlug}/workstreams/${slug}` : undefined;
+  };
+
+  const milestoneLabelFor = (task: Task) => task.milestone?.name;
+
+  const milestoneHrefFor = (task: Task) => {
+    if (!projectSlug || !task.workstream_id || !task.milestone?.slug) return undefined;
+    const workstreamSlug = workstreamById.get(task.workstream_id)?.slug;
+    if (!workstreamSlug) return undefined;
+    return `/app/projects/${projectSlug}/workstreams/${workstreamSlug}/milestones/${task.milestone.slug}`;
   };
 
   return (
@@ -230,6 +247,9 @@ export function ProjectTaskList({
               tasks={filtered}
               statusLabelFor={statusLabelFor}
               workstreamLabelFor={workstreamLabelFor}
+              workstreamHrefFor={workstreamHrefFor}
+              milestoneLabelFor={milestoneLabelFor}
+              milestoneHrefFor={milestoneHrefFor}
             />
           </div>
         ) : (
@@ -242,6 +262,9 @@ export function ProjectTaskList({
                   task={task}
                   statusLabel={statusLabelFor?.(task)}
                   workstreamLabel={workstreamLabelFor(task)}
+                  workstreamHref={workstreamHrefFor(task)}
+                  milestoneLabel={milestoneLabelFor(task)}
+                  milestoneHref={milestoneHrefFor(task)}
                 />
               ))}
             </div>

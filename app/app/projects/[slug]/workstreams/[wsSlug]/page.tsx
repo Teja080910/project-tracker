@@ -602,6 +602,7 @@ export default function WorkstreamDetailPage() {
 
       <ProjectTaskList
         tasks={tasks}
+        projectSlug={projectSlug}
         title="Tasks"
         statusOptions={getTaskStatusesForWorkstream(workstream.kind_key)}
         statusLabelFor={(task) => getTaskStatusLabelForWorkstream(task.status, workstream.kind_key)}

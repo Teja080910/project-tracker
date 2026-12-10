@@ -5,7 +5,6 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
   FolderKanban,
-  Plus,
   Users,
   Layers3,
   Calendar,
@@ -16,7 +15,7 @@ import {
   Lock,
   Send,
 } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -40,7 +39,6 @@ import {
 } from '@/components/ui/dialog';
 import { BackButton } from '@/components/shared/back-button';
 import { ProjectTaskList } from '@/components/shared/project-task-list';
-import { EmptyState } from '@/components/shared/empty-state';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
@@ -56,7 +54,7 @@ import {
 } from '@/lib/constants';
 import { formatDate } from '@/lib/utils';
 import { toast } from 'sonner';
-import type { Project, ProjectMember, Profile, Task, Team, Workstream } from '@/lib/types';
+import type { Project, ProjectMember, Task, Team, Workstream } from '@/lib/types';
 
 export default function ProjectDetailPage() {
   const params = useParams();
@@ -68,7 +66,6 @@ export default function ProjectDetailPage() {
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [workstreamOwners, setWorkstreamOwners] = useState<Record<string, Profile>>({});
   const [kindLabel, setKindLabel] = useState('');
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamRole, setTeamRole] = useState<string | null>(null);
@@ -119,7 +116,7 @@ export default function ProjectDetailPage() {
         : Promise.resolve({ data: [] as Team[] }),
       platform
         .from('tasks')
-        .select('*, assignee:profiles!assignee_id(*), reporter:profiles!reporter_id(*)')
+        .select('*, milestone:milestones(*), assignee:profiles!assignee_id(*), reporter:profiles!reporter_id(*)')
         .eq('project_id', pid)
         .is('deleted_at', null)
         .is('archived_at', null)
@@ -134,15 +131,6 @@ export default function ProjectDetailPage() {
         (task) => !task.workstream_id || visibleStreamIds.has(task.workstream_id)
       )
     );
-    const ownerIds = [...new Set(visibleStreams.map((stream) => stream.owner_id).filter(Boolean))] as string[];
-    if (ownerIds.length) {
-      const { data: ownerData } = await platform.from('profiles').select('*').in('id', ownerIds);
-      setWorkstreamOwners(
-        Object.fromEntries(((ownerData as Profile[]) ?? []).map((person) => [person.id, person]))
-      );
-    } else {
-      setWorkstreamOwners({});
-    }
     setMembers((membersRes.data as unknown as ProjectMember[]) ?? []);
 
     const myMembership = (membersRes.data as unknown as ProjectMember[])?.find((m: any) => m.user_id === user.id);
@@ -563,66 +551,11 @@ export default function ProjectDetailPage() {
         </Link>
       </div>
 
-      {/* Workstreams */}
-      <div className="space-y-4 animate-fade-in-up stagger-1">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-medium">Workstreams ({workstreams.length})</h3>
-          <Button size="sm" variant="outline" asChild>
-            <Link href={`/app/projects/${projectSlug}/workstreams`}>
-              <Plus className="h-4 w-4 mr-2" />
-              {canManage ? 'New Workstream' : 'View Workstreams'}
-            </Link>
-          </Button>
-        </div>
-        {workstreams.length === 0 ? (
-          <Card>
-            <CardContent className="py-6">
-              <EmptyState
-                icon={Layers3}
-                title="No workstreams yet"
-                description="Workstreams organize tasks, docs and assets by area of work."
-                action={
-                  canManage ? (
-                    <Button size="sm" asChild>
-                      <Link href={`/app/projects/${projectSlug}/workstreams`}>New Workstream</Link>
-                    </Button>
-                  ) : undefined
-                }
-              />
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="grid gap-2 sm:grid-cols-2">
-            {workstreams.map((stream) => {
-              const owner = workstreamOwners[stream.owner_id ?? ''];
-              return (
-                <Link key={stream.id} href={`/app/projects/${projectSlug}/workstreams/${stream.slug}`}>
-                  <Card className="card-hover cursor-pointer group">
-                    <CardContent className="flex items-center gap-3 p-3">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary transition-transform duration-200 group-hover:scale-110">
-                        <Layers3 className="h-4 w-4" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <h4 className="truncate font-medium text-sm">{stream.name}</h4>
-                        <p className="text-xs text-muted-foreground">
-                          {stream.kind_key.replace(/_/g, ' ')}
-                          {owner ? ` · ${owner.full_name ?? owner.email}` : ''}
-                          {stream.due_date ? ` · Due ${formatDate(stream.due_date)}` : ''}
-                        </p>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </Link>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
       <div className="animate-fade-in-up stagger-1">
         <ProjectTaskList
           tasks={tasks}
           workstreams={workstreams}
+          projectSlug={projectSlug}
           title="All Tasks"
           showWorkstreamFilter
           showWorkstreamBadge

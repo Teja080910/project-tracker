@@ -9,10 +9,20 @@ interface TaskTreeListProps {
   tasks: Task[];
   statusLabelFor?: (task: Task) => string | undefined;
   workstreamLabelFor?: (task: Task) => string | undefined;
+  workstreamHrefFor?: (task: Task) => string | undefined;
+  milestoneLabelFor?: (task: Task) => string | undefined;
+  milestoneHrefFor?: (task: Task) => string | undefined;
 }
 
 /** Story -> Task -> Subtask tree based on task.parent_id. */
-export function TaskTreeList({ tasks, statusLabelFor, workstreamLabelFor }: TaskTreeListProps) {
+export function TaskTreeList({
+  tasks,
+  statusLabelFor,
+  workstreamLabelFor,
+  workstreamHrefFor,
+  milestoneLabelFor,
+  milestoneHrefFor,
+}: TaskTreeListProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
   const { roots, childrenByParent } = useMemo(() => {
@@ -68,6 +78,9 @@ export function TaskTreeList({ tasks, statusLabelFor, workstreamLabelFor }: Task
               task={task}
               statusLabel={statusLabelFor?.(task)}
               workstreamLabel={workstreamLabelFor?.(task)}
+              workstreamHref={workstreamHrefFor?.(task)}
+              milestoneLabel={milestoneLabelFor?.(task)}
+              milestoneHref={milestoneHrefFor?.(task)}
               className="min-w-0 flex-1"
             />
           </div>
