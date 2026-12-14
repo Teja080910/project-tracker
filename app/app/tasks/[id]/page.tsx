@@ -102,7 +102,7 @@ import type { Task, Comment, CommentReaction, ActivityLog, Milestone, Profile, P
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '🎉', '👀', '🙏'];
 const REACTION_LONG_PRESS_MS = 450;
 const LONG_PRESS_MOVE_TOLERANCE = 10;
-const SUBTASK_PAGE_SIZE = 5;
+const SUBTASK_PAGE_SIZE = 10;
 const SUBTASK_DONE_STATUSES = new Set(['released']);
 
 export default function TaskDetailPage() {
@@ -1876,7 +1876,12 @@ export default function TaskDetailPage() {
               <TabsTrigger value="subtasks" className="px-1 text-[11px] leading-tight whitespace-normal sm:text-sm">Subtasks ({subtasks.length})</TabsTrigger>
               <TabsTrigger value="testcases" className="px-1 text-[11px] leading-tight whitespace-normal sm:text-sm">Tests ({testCases.length})</TabsTrigger>
             </TabsList>
-            <Card className="card-hover animate-fade-in-up stagger-2 flex shrink-0 flex-col overflow-hidden xl:h-[calc(100vh_-_15rem)] xl:min-h-[560px]">
+            <Card
+              className={cn(
+                'card-hover animate-fade-in-up stagger-2 flex shrink-0 flex-col overflow-hidden',
+                detailTab === 'comments' && 'xl:h-[calc(100vh_-_15rem)] xl:min-h-[560px]'
+              )}
+            >
               <CardContent className="p-0 flex-1 flex flex-col overflow-hidden">
                 <TabsContent value="comments" className="m-0 flex-1 flex-col overflow-hidden data-[state=active]:flex">
               {/* Comment list — chat style (top) */}
@@ -2657,7 +2662,17 @@ export default function TaskDetailPage() {
                           <TypeBadge type={sub.type} />
                           <span className="font-mono text-[11px] text-muted-foreground">#{sub.number}</span>
                           <span className="min-w-0 flex-1 truncate text-sm">{sub.title}</span>
-                          {sub.assignee && <UserAvatar profile={sub.assignee} className="h-5 w-5 shrink-0" />}
+                          {sub.assignee && (
+                            <span
+                              className="flex shrink-0 items-center gap-1.5"
+                              title={userLabel(sub.assignee)}
+                            >
+                              <UserAvatar profile={sub.assignee} className="h-5 w-5 shrink-0" />
+                              <span className="hidden max-w-[10rem] truncate text-xs text-muted-foreground sm:inline">
+                                {sub.assignee.full_name?.trim() || sub.assignee.email}
+                              </span>
+                            </span>
+                          )}
                           {sub.approval_status === 'pending' && (
                             <Badge
                               variant="outline"

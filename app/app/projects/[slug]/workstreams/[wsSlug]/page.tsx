@@ -63,7 +63,7 @@ import {
   getWorkstreamStatuses,
   getWorkstreamStatusMeta,
 } from '@/lib/constants';
-import { cn, formatDate, userLabel } from '@/lib/utils';
+import { cn, formatDate, userLabel, userUrlHandle } from '@/lib/utils';
 import { useUrlArray, useUrlString } from '@/lib/use-url-state';
 import { toast } from 'sonner';
 import type {
@@ -220,6 +220,21 @@ export default function WorkstreamDetailPage() {
 
   const workstreamStatuses = getWorkstreamStatuses(workstream?.kind_key);
   const memberRoles = getWorkstreamRoles(workstream?.kind_key);
+  const taskAssigneeOptions = Array.from(
+    new Map(
+      tasks
+        .map((task) => task.assignee)
+        .filter((person): person is Profile => !!person)
+        .map((person) => [
+          person.id,
+          {
+            value: person.id,
+            label: person.full_name ?? person.email,
+            urlValue: userUrlHandle(person),
+          },
+        ])
+    ).values()
+  );
   const filteredMilestones = milestones.filter((milestone) => {
     if (milestoneSearch.trim() && !milestone.name.toLowerCase().includes(milestoneSearch.trim().toLowerCase())) {
       return false;
@@ -606,6 +621,7 @@ export default function WorkstreamDetailPage() {
         remote
         projectSlug={projectSlug}
         workstreams={[workstream]}
+        assigneeOptions={taskAssigneeOptions}
         title="Tasks"
         statusOptions={getTaskStatusesForWorkstream(workstream.kind_key)}
         statusLabelFor={(task) => getTaskStatusLabelForWorkstream(task.status, workstream.kind_key)}

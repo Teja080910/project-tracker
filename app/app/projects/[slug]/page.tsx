@@ -57,7 +57,7 @@ import {
   getWorkstreamKindLabel,
   loadTrackerConfig,
 } from '@/lib/constants';
-import { formatDate } from '@/lib/utils';
+import { formatDate, userUrlHandle } from '@/lib/utils';
 import { toast } from 'sonner';
 import type { Milestone, Project, ProjectDoc, ProjectMember, Task, Team, Workstream } from '@/lib/types';
 
@@ -509,6 +509,7 @@ export default function ProjectDetailPage() {
   const taskAssigneeOptions = taskAssignees.map((person) => ({
     value: person.id,
     label: person.full_name ?? person.email,
+    urlValue: userUrlHandle(person),
   }));
   const canCreateTask =
     !!taskTitle.trim() &&

@@ -52,3 +52,19 @@ export function userLabel(person: { full_name?: string | null; email?: string | 
   if (name && email) return `${name} · ${email}`;
   return name || email || 'User';
 }
+
+/** Readable, URL-safe assignee handle derived from the user's name. */
+export function userUrlHandle(person: {
+  full_name?: string | null;
+  email?: string | null;
+  id?: string | null;
+}) {
+  const slugify = (value?: string | null) =>
+    (value?.trim() || '')
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  return slugify(person.full_name) || slugify(person.email) || person.id || 'user';
+}

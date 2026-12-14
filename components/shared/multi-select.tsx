@@ -19,6 +19,8 @@ export interface MultiSelectOption {
   value: string;
   label: string;
   hint?: string;
+  /** Optional readable value to persist in the URL instead of the raw id. */
+  urlValue?: string;
 }
 
 interface MultiSelectProps {

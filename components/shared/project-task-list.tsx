@@ -12,12 +12,17 @@ import { TaskDocRow, TaskListHeader, TaskListRow } from '@/components/shared/tas
 import { TaskTreeList } from '@/components/shared/task-tree';
 import { platform } from '@/lib/platform/client';
 import { TASK_PRIORITIES, TASK_STATUSES, TASK_TYPES } from '@/lib/constants';
-import { userLabel } from '@/lib/utils';
-import { useUrlArray, useUrlNumber, useUrlString } from '@/lib/use-url-state';
+import { userLabel, userUrlHandle } from '@/lib/utils';
+import { useUrlArray, useUrlNumber, useUrlParams, useUrlString } from '@/lib/use-url-state';
 import type { Task } from '@/lib/types';
 
 const PAGE_SIZE = 20;
 const EMPTY_FILTERS: string[] = [];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function normalizeAssigneeToken(value: string) {
+  return value.trim().toLowerCase();
+}
 
 export interface ProjectTaskListProps {
   tasks?: Task[];
@@ -67,10 +72,11 @@ export function ProjectTaskList({
   const [statusFilters, setStatusFilters] = useUrlArray('taskStatus', EMPTY_FILTERS, ['taskPage']);
   const [typeFilters, setTypeFilters] = useUrlArray('taskType', EMPTY_FILTERS, ['taskPage']);
   const [priorityFilters, setPriorityFilters] = useUrlArray('taskPriority', EMPTY_FILTERS, ['taskPage']);
-  const [assigneeFilters, setAssigneeFilters] = useUrlArray('taskAssignee', EMPTY_FILTERS, ['taskPage']);
+  const [assigneeUrlFilters, setAssigneeUrlFilters] = useUrlArray('taskAssignee', EMPTY_FILTERS, ['taskPage']);
   const [workstreamFilters, setWorkstreamFilters] = useUrlArray('taskWorkstream', EMPTY_FILTERS, ['taskPage']);
   const [taskLayout, setTaskLayout] = useUrlString('taskLayout', 'structured', ['taskPage']);
   const [page, setPage] = useUrlNumber('taskPage');
+  const { updateParams } = useUrlParams();
 
   const [remoteTasks, setRemoteTasks] = useState<Task[]>([]);
   const [remoteTotal, setRemoteTotal] = useState(0);
@@ -84,16 +90,107 @@ export function ProjectTaskList({
 
   const statuses = statusOptions ?? TASK_STATUSES.map((status) => ({ value: status.value, label: status.label }));
   const structured = taskLayout !== 'flat';
+  const currentTasks = remote ? remoteTasks : tasks;
+
+  const assigneeOptions = useMemo<MultiSelectOption[]>(() => {
+    const people = new Map<string, MultiSelectOption>();
+    for (const task of currentTasks) {
+      if (!task.assignee) continue;
+      const existing = people.get(task.assignee.id);
+      people.set(task.assignee.id, {
+        value: task.assignee.id,
+        label: existing?.label ?? userLabel(task.assignee),
+        urlValue: existing?.urlValue ?? userUrlHandle(task.assignee),
+      });
+    }
+    for (const option of sharedAssigneeOptions) {
+      const existing = people.get(option.value);
+      people.set(option.value, {
+        ...option,
+        label: option.label || existing?.label || 'User',
+        urlValue: option.urlValue ?? existing?.urlValue ?? userUrlHandle({ full_name: option.label, id: option.value }),
+      });
+    }
+    return [...people.values()];
+  }, [currentTasks, sharedAssigneeOptions]);
+
+  const { assigneeTokenByValue, assigneeValuesByToken } = useMemo(() => {
+    const tokenByValue = new Map<string, string>();
+    const valuesByToken = new Map<string, string[]>();
+    const index = (token: string, value: string) => {
+      const key = normalizeAssigneeToken(token);
+      if (!key) return;
+      const existing = valuesByToken.get(key) ?? [];
+      if (!existing.includes(value)) existing.push(value);
+      valuesByToken.set(key, existing);
+    };
+    for (const option of assigneeOptions) {
+      const token = option.urlValue?.trim() || userUrlHandle({ full_name: option.label, id: option.value });
+      tokenByValue.set(option.value, token);
+      index(token, option.value);
+      index(option.value, option.value);
+      index(option.label, option.value);
+      index(userUrlHandle({ full_name: option.label, id: option.value }), option.value);
+    }
+    return { assigneeTokenByValue: tokenByValue, assigneeValuesByToken: valuesByToken };
+  }, [assigneeOptions]);
+
+  const assigneeFilterIds = useMemo(() => {
+    const ids: string[] = [];
+    const add = (value: string) => {
+      if (!ids.includes(value)) ids.push(value);
+    };
+    for (const raw of assigneeUrlFilters) {
+      if (raw === '__unassigned__') {
+        add(raw);
+        continue;
+      }
+      const matches = assigneeValuesByToken.get(normalizeAssigneeToken(raw));
+      if (matches?.length) {
+        matches.forEach(add);
+      } else if (UUID_RE.test(raw)) {
+        add(raw);
+      }
+    }
+    return ids;
+  }, [assigneeUrlFilters, assigneeValuesByToken]);
+
+  // Normalize legacy UUID links to readable user-name URLs.
+  useEffect(() => {
+    if (!assigneeUrlFilters.length || !assigneeOptions.length) return;
+    const canonical = assigneeUrlFilters.map((raw) => {
+      if (raw === '__unassigned__') return raw;
+      const matches = assigneeValuesByToken.get(normalizeAssigneeToken(raw));
+      if (!matches?.length) return raw;
+      return assigneeTokenByValue.get(matches[0]) ?? raw;
+    });
+    if (canonical.join(',') !== assigneeUrlFilters.join(',')) {
+      updateParams({ taskAssignee: canonical.join(',') });
+    }
+  }, [
+    assigneeUrlFilters,
+    assigneeOptions,
+    assigneeValuesByToken,
+    assigneeTokenByValue,
+    updateParams,
+  ]);
+
+  const handleAssigneeFiltersChange = (nextIds: string[]) => {
+    const tokens = nextIds.map((id) =>
+      id === '__unassigned__' ? id : assigneeTokenByValue.get(id) ?? id
+    );
+    setAssigneeUrlFilters(tokens);
+  };
 
   const applyFilters = (query: ReturnType<typeof platform.from>) => {
     if (search.trim()) query.ilike('title', search.trim());
     if (statusFilters.length) query.in('status', statusFilters);
     if (typeFilters.length) query.in('type', typeFilters);
     if (priorityFilters.length) query.in('priority', priorityFilters);
-    if (assigneeFilters.length) {
-      const ids = assigneeFilters.filter((value) => value !== '__unassigned__');
+    if (assigneeFilterIds.length) {
+      const ids = assigneeFilterIds.filter((value) => value !== '__unassigned__');
       if (ids.length) query.in('assignee_id', ids);
-      else if (assigneeFilters.includes('__unassigned__')) query.is('assignee_id', null);
+      else if (assigneeFilterIds.includes('__unassigned__')) query.is('assignee_id', null);
     }
     if (workstreamFilters.length) {
       const ids = workstreamFilters.filter((value) => value !== '__none__');
@@ -142,7 +239,7 @@ export function ProjectTaskList({
     statusFilters.join(','),
     typeFilters.join(','),
     priorityFilters.join(','),
-    assigneeFilters.join(','),
+    assigneeFilterIds.join(','),
     workstreamFilters.join(','),
   ].join('|');
 
@@ -194,17 +291,6 @@ export function ProjectTaskList({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remote, tasks, projectSlug]);
 
-  const currentTasks = remote ? remoteTasks : tasks;
-
-  const assigneeOptions = useMemo(() => {
-    const people = new Map<string, string>();
-    for (const task of currentTasks) {
-      if (task.assignee) people.set(task.assignee.id, userLabel(task.assignee));
-    }
-    for (const option of sharedAssigneeOptions) people.set(option.value, option.label);
-    return [...people.entries()].map(([value, label]) => ({ value, label }));
-  }, [currentTasks, sharedAssigneeOptions]);
-
   const workstreamOptions = useMemo(() => {
     const counts = new Map<string, number>();
     let withoutWorkstream = 0;
@@ -243,9 +329,9 @@ export function ProjectTaskList({
       if (statusFilters.length > 0 && !statusFilters.includes(task.status)) return false;
       if (typeFilters.length > 0 && !typeFilters.includes(task.type)) return false;
       if (priorityFilters.length > 0 && !priorityFilters.includes(task.priority)) return false;
-      if (assigneeFilters.length > 0) {
+      if (assigneeFilterIds.length > 0) {
         const assigneeKey = task.assignee_id ?? '__unassigned__';
-        if (!assigneeFilters.includes(assigneeKey)) return false;
+        if (!assigneeFilterIds.includes(assigneeKey)) return false;
       }
       if (workstreamFilters.length > 0) {
         const workstreamKey = task.workstream_id ?? '__none__';
@@ -253,7 +339,7 @@ export function ProjectTaskList({
       }
       return true;
     });
-  }, [remote, remoteTasks, tasks, search, statusFilters, typeFilters, priorityFilters, assigneeFilters, workstreamFilters]);
+  }, [remote, remoteTasks, tasks, search, statusFilters, typeFilters, priorityFilters, assigneeFilterIds, workstreamFilters]);
 
   const total = remote ? remoteTotal : filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -359,8 +445,8 @@ export function ProjectTaskList({
           />
           <MultiSelect
             options={[{ value: '__unassigned__', label: 'Unassigned' }, ...assigneeOptions]}
-            selected={assigneeFilters}
-            onChange={setAssigneeFilters}
+            selected={assigneeFilterIds}
+            onChange={handleAssigneeFiltersChange}
             placeholder="Anyone"
             searchPlaceholder="Search people..."
             className="w-full sm:w-40"
