@@ -149,9 +149,7 @@ export default function WorkstreamsPage() {
         .select('*')
         .eq('project_id', projectRow.id)
         .order('position', { ascending: true }),
-      isAdmin
-        ? platform.from('profiles').select('*').eq('disabled', false).limit(1000)
-        : Promise.resolve({ data: [] as Profile[] }),
+      platform.from('profiles').select('*').eq('disabled', false).limit(1000),
       platform
         .from('milestones')
         .select('workstream_id, status, archived_at')
