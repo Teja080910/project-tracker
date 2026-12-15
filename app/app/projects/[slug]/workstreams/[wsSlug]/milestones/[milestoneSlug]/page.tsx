@@ -227,6 +227,7 @@ export default function MilestoneDetailPage() {
   const doneCount = tasks.filter((task) => DONE_STATUSES.has(task.status)).length;
   const progress = tasks.length ? Math.round((doneCount / tasks.length) * 100) : 0;
   const taskStatusOptions = getTaskStatusesForWorkstream(workstream?.kind_key);
+  const canManageMilestone = canManage || workstream?.owner_id === user?.id;
 
   const assigneeOptions = useMemo(() => {
     const people = new Map<string, Profile>();
@@ -389,7 +390,7 @@ export default function MilestoneDetailPage() {
                   </p>
                 </div>
               </div>
-              {canManage ? (
+              {canManageMilestone ? (
                 <div className="shrink-0 justify-self-end sm:hidden">
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -428,7 +429,7 @@ export default function MilestoneDetailPage() {
                 <Plus className="mr-1.5 h-4 w-4" />
                 Add task
               </Button>
-              {canManage && (
+              {canManageMilestone && (
                 <div className="hidden sm:block">
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>

@@ -13,6 +13,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -141,6 +142,8 @@ export default function WorkstreamDetailPage() {
   const [newMemberId, setNewMemberId] = useState('');
   const [newMemberRole, setNewMemberRole] = useState<string>('developer');
   const [memberSaving, setMemberSaving] = useState(false);
+  const [memberRemoveTarget, setMemberRemoveTarget] = useState<WorkstreamMember | null>(null);
+  const [memberRemoveSaving, setMemberRemoveSaving] = useState(false);
 
   const fetchData = useCallback(async () => {
     if (!user || !profile) return;
@@ -197,7 +200,9 @@ export default function WorkstreamDetailPage() {
         .from('workstream_members')
         .select('*, profile:profiles(*)')
         .eq('workstream_id', stream.id),
-      isAdmin ? platform.from('profiles').select('*').eq('disabled', false).limit(1000) : Promise.resolve({ data: [] as Profile[] }),
+      isAdmin || stream.owner_id === user.id
+        ? platform.from('profiles').select('*').eq('disabled', false).limit(1000)
+        : Promise.resolve({ data: [] as Profile[] }),
       platform
         .from('milestones')
         .select('*')
@@ -412,6 +417,26 @@ export default function WorkstreamDetailPage() {
     toast.success('Role updated');
   };
 
+  const removeMember = async () => {
+    if (!memberRemoveTarget) return;
+    setMemberRemoveSaving(true);
+    const { error } = await platform
+      .from('workstream_members')
+      .delete()
+      .eq('id', memberRemoveTarget.id);
+    setMemberRemoveSaving(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    setMemberRemoveTarget(null);
+    await fetchData();
+    toast.success('Member removed');
+  };
+
+  const canManageMilestones = canManage || workstream?.owner_id === user?.id;
+  const canManageMembers = canManage || workstream?.owner_id === user?.id;
+
   if (loading) {
     return (
       <div className="space-y-6">
@@ -495,7 +520,7 @@ export default function WorkstreamDetailPage() {
             <Flag className="h-4 w-4 shrink-0" />
             Milestones ({milestones.length})
           </CardTitle>
-          {canManage && (
+          {canManageMilestones && (
             <Button size="sm" variant="outline" onClick={openMilestoneCreate}>
               <Plus className="h-3.5 w-3.5 mr-1.5" />
               Add milestone
@@ -578,7 +603,7 @@ export default function WorkstreamDetailPage() {
                       <span className="hidden text-[11px] tabular-nums text-muted-foreground sm:inline">
                         {done}/{milestoneTasks.length} done · {pct}%
                       </span>
-                      {canManage && (
+                      {canManageMilestones && (
                         <div className="pointer-events-auto">
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -635,7 +660,7 @@ export default function WorkstreamDetailPage() {
             <Users className="h-4 w-4" />
             Members ({members.length})
           </CardTitle>
-          {canManage && (
+          {canManageMembers && (
             <Button size="sm" variant="outline" onClick={openMemberDialog}>
               <Plus className="h-3.5 w-3.5 mr-1.5" />
               Add member
@@ -658,18 +683,29 @@ export default function WorkstreamDetailPage() {
                     <p className="truncate text-[11px] text-muted-foreground">{member.profile?.email}</p>
                   </div>
                 </div>
-                {canManage ? (
-                  <Select value={member.role} onValueChange={(value) => changeMemberRole(member.id, value)}>
-                    <SelectTrigger className="h-8 w-full text-xs sm:w-32"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {(memberRoles.some((role) => role.value === member.role)
-                        ? memberRoles
-                        : [...memberRoles, { value: member.role, label: getRoleLabel(member.role) }]
-                      ).map((role) => (
-                        <SelectItem key={role.value} value={role.value}>{role.label}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                {canManageMembers ? (
+                  <div className="flex items-center gap-1">
+                    <Select value={member.role} onValueChange={(value) => changeMemberRole(member.id, value)}>
+                      <SelectTrigger className="h-8 w-full text-xs sm:w-32"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {(memberRoles.some((role) => role.value === member.role)
+                          ? memberRoles
+                          : [...memberRoles, { value: member.role, label: getRoleLabel(member.role) }]
+                        ).map((role) => (
+                          <SelectItem key={role.value} value={role.value}>{role.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+                      onClick={() => setMemberRemoveTarget(member)}
+                      aria-label={`Remove ${member.profile?.full_name ?? member.profile?.email ?? 'member'}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                 ) : (
                   <Badge variant="outline" className="self-start text-[10px] sm:self-auto">{getRoleLabel(member.role)}</Badge>
                 )}
@@ -745,6 +781,16 @@ export default function WorkstreamDetailPage() {
         confirmText={milestoneArchiveTarget?.name ?? ''}
         onConfirm={archiveMilestone}
         loading={milestoneArchiveSaving}
+      />
+
+      <ConfirmDeleteDialog
+        open={!!memberRemoveTarget}
+        onOpenChange={(open) => { if (!open) setMemberRemoveTarget(null); }}
+        title="Remove Workstream Member"
+        description={`Remove "${memberRemoveTarget?.profile?.full_name ?? memberRemoveTarget?.profile?.email ?? 'this member'}" from this workstream?`}
+        confirmText={memberRemoveTarget?.profile?.full_name ?? memberRemoveTarget?.profile?.email ?? 'Remove'}
+        onConfirm={removeMember}
+        loading={memberRemoveSaving}
       />
 
       <Dialog
