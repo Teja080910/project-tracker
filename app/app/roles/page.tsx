@@ -7,7 +7,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/lib/auth-context';
-import { isGlobalAdmin } from '@/lib/access';
 import { platform } from '@/lib/platform/client';
 
 type RoleRow = { id: string; name: string; description: string | null };
@@ -55,7 +54,7 @@ export default function RolesPermissionsPage() {
   const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
 
-  const hasAccess = isGlobalAdmin(profile);
+  const hasAccess = profile?.role === 'super_admin';
 
   useEffect(() => {
     if (!hasAccess) {

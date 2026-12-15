@@ -30,13 +30,14 @@ const navItems = [
   { href: '/app/notifications', label: 'Notifications', icon: Bell },
   { href: '/app/guide', label: 'Guide', icon: BookOpen },
   { href: '/app/users', label: 'Users', icon: Users, adminOnly: true },
-  { href: '/app/roles', label: 'Roles & Permissions', icon: ShieldCheck, adminOnly: true },
+  { href: '/app/roles', label: 'Roles & Permissions', icon: ShieldCheck, superAdminOnly: true },
 ];
 
 export function Sidebar() {
   const pathname = usePathname();
   const { profile } = useAuth();
   const isAdmin = profile?.role === 'super_admin' || profile?.role === 'admin';
+  const isSuperAdmin = profile?.role === 'super_admin';
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
@@ -104,7 +105,7 @@ export function Sidebar() {
 
       <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-0.5">
         {navItems
-          .filter((item) => !item.adminOnly || isAdmin)
+          .filter((item) => (!item.adminOnly || isAdmin) && (!item.superAdminOnly || isSuperAdmin))
           .map((item) => {
             const isActive =
               item.href === '/app'
