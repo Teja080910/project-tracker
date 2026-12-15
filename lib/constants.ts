@@ -68,7 +68,7 @@ export const DEVELOPER_DEFAULT_STATUSES: TaskStatus[] = ['open', 'in_progress', 
 export const TESTER_DEFAULT_STATUSES: TaskStatus[] = ['testing', 'test_release'];
 
 export function getDefaultTaskStatuses(role?: string | null): TaskStatus[] | null {
-  if (role === 'developer') return DEVELOPER_DEFAULT_STATUSES;
+  if (role === 'developer' || role === 'devops') return DEVELOPER_DEFAULT_STATUSES;
   if (role === 'tester') return TESTER_DEFAULT_STATUSES;
   return null;
 }
@@ -129,9 +129,11 @@ export const ROLES = [
 const ROLE_RANK: Record<string, number> = {
   super_admin: 1000,
   admin: 900,
+  workstream_admin: 700,
   project_admin: 700,
   team_admin: 700,
   developer: 500,
+  devops: 500,
   tester: 500,
   marketer: 500,
   analyst: 500,
@@ -152,11 +154,17 @@ export function rolesAtOrBelow(role?: string | null): string[] {
 export const PROJECT_ROLES = [
   { value: 'project_admin', label: 'Project Admin' },
   { value: 'developer', label: 'Developer' },
+  { value: 'devops', label: 'DevOps' },
   { value: 'tester', label: 'Tester' },
   { value: 'marketer', label: 'Marketer' },
   { value: 'analyst', label: 'Analyst' },
   { value: 'viewer', label: 'Viewer' },
 ] as const;
+
+export const WORKSTREAM_ADMIN_ROLE = {
+  value: 'workstream_admin',
+  label: 'Workstream Admin',
+} as const;
 
 export const WORKSTREAM_PRESETS = [
   { value: 'product-design', label: 'Product & Design', name: 'Product & Design', kind: 'general' },
@@ -179,16 +187,33 @@ export const WORKSTREAM_PRESETS = [
  */
 export function getWorkstreamRoles(kindKey?: string | null) {
   const allowed: string[] | null =
-    kindKey === 'development' || kindKey === 'deployment' || kindKey === 'qa'
+    kindKey === 'development' || kindKey === 'qa'
       ? ['project_admin', 'developer', 'tester', 'viewer']
-      : kindKey === 'marketing'
-        ? ['project_admin', 'marketer', 'analyst', 'viewer']
-        : kindKey === 'finance'
-          ? ['project_admin', 'analyst', 'viewer']
-          : kindKey === 'operations'
-            ? ['project_admin', 'developer', 'analyst', 'viewer']
-            : null;
-  return allowed ? PROJECT_ROLES.filter((role) => allowed.includes(role.value)) : PROJECT_ROLES;
+      : kindKey === 'deployment'
+        ? ['project_admin', 'devops', 'tester', 'viewer']
+        : kindKey === 'marketing'
+          ? ['project_admin', 'marketer', 'analyst', 'viewer']
+          : kindKey === 'finance'
+            ? ['project_admin', 'analyst', 'viewer']
+            : kindKey === 'operations'
+              ? ['project_admin', 'developer', 'analyst', 'viewer']
+              : null;
+  const projectRoles = allowed
+    ? PROJECT_ROLES.filter((role) => allowed.includes(role.value))
+    : PROJECT_ROLES;
+  const contextualLabel =
+    kindKey === 'deployment'
+      ? { tester: 'Deployment Checker' }
+      : kindKey === 'development' || kindKey === 'qa'
+        ? { tester: 'QA Tester' }
+        : {};
+  return [
+    WORKSTREAM_ADMIN_ROLE,
+    ...projectRoles.map((role) => ({
+      ...role,
+      label: contextualLabel[role.value as keyof typeof contextualLabel] ?? role.label,
+    })),
+  ];
 }
 
 export const WORKSTREAM_STATUSES = [
@@ -273,6 +298,7 @@ export function getWorkstreamStatusMeta(value?: string | null) {
 export const TEAM_ROLES = [
   { value: 'team_admin', label: 'Team Admin' },
   { value: 'developer', label: 'Developer' },
+  { value: 'devops', label: 'DevOps' },
   { value: 'tester', label: 'Tester' },
   { value: 'marketer', label: 'Marketer' },
   { value: 'viewer', label: 'Viewer' },
@@ -298,7 +324,12 @@ export function getVersionStatusMeta(status: string) {
   return VERSION_STATUSES.find((s) => s.value === status) ?? VERSION_STATUSES[0];
 }
 
-const ALL_ROLE_LABELS = [...ROLES, ...TEAM_ROLES] as { value: string; label: string }[];
+const ALL_ROLE_LABELS = [
+  ...ROLES,
+  ...PROJECT_ROLES,
+  ...TEAM_ROLES,
+  WORKSTREAM_ADMIN_ROLE,
+] as { value: string; label: string }[];
 
 export function getRoleLabel(role: string) {
   return ALL_ROLE_LABELS.find((r) => r.value === role)?.label ?? role;

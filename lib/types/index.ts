@@ -1,5 +1,5 @@
-export type Role = 'super_admin' | 'admin' | 'project_admin' | 'developer' | 'tester' | 'marketer' | 'analyst' | 'viewer';
-export type TeamRole = 'team_admin' | 'developer' | 'tester' | 'marketer' | 'viewer';
+export type Role = 'super_admin' | 'admin' | 'project_admin' | 'developer' | 'devops' | 'tester' | 'marketer' | 'analyst' | 'viewer';
+export type TeamRole = 'team_admin' | 'developer' | 'devops' | 'tester' | 'marketer' | 'viewer';
 export type ProjectStatus = 'active' | 'completed' | 'archived';
 export type VersionStatus = 'active' | 'released' | 'archived';
 export type TaskType = 'task' | 'bug' | 'story' | 'issue';
@@ -64,7 +64,7 @@ export interface WorkstreamKind {
   archived: boolean;
 }
 
-export type WorkstreamMemberRole = 'project_admin' | 'developer' | 'tester' | 'marketer' | 'analyst' | 'viewer';
+export type WorkstreamMemberRole = 'workstream_admin' | 'project_admin' | 'developer' | 'devops' | 'tester' | 'marketer' | 'analyst' | 'viewer';
 export type StakeholderRoleKey = 'investor' | 'client' | 'vendor' | 'partner' | 'regulator';
 export type Visibility = 'internal' | 'restricted';
 export type DocVisibility = 'team' | 'stakeholder' | 'private';

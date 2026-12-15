@@ -76,6 +76,7 @@ export default function MilestoneDetailPage() {
   const [milestone, setMilestone] = useState<Milestone | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [members, setMembers] = useState<Profile[]>([]);
+  const [myWorkstreamRole, setMyWorkstreamRole] = useState<string | null>(null);
   const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -200,7 +201,7 @@ export default function MilestoneDetailPage() {
       setLoading(false);
       return;
     }
-    const [tasksRes, membersRes] = await Promise.all([
+    const [tasksRes, membersRes, myWorkstreamRoleRes] = await Promise.all([
       platform
         .from('tasks')
         .select('*, assignee:profiles!assignee_id(*)')
@@ -210,6 +211,12 @@ export default function MilestoneDetailPage() {
         .from('project_members')
         .select('profile:profiles(*)')
         .eq('project_id', projectRow.id),
+      platform
+        .from('workstream_members')
+        .select('role')
+        .eq('workstream_id', stream.id)
+        .eq('user_id', user.id)
+        .maybeSingle(),
     ]);
     setTasks(((tasksRes.data as Task[]) ?? []).filter((task) => !task.deleted_at));
     setMembers(
@@ -217,6 +224,7 @@ export default function MilestoneDetailPage() {
         .map((member) => member.profile)
         .filter((person): person is Profile => !!person)
     );
+    setMyWorkstreamRole((myWorkstreamRoleRes.data as { role?: string } | null)?.role ?? null);
     setLoading(false);
   }, [user, profile, projectSlug, wsSlug, milestoneSlug]);
 
@@ -227,7 +235,8 @@ export default function MilestoneDetailPage() {
   const doneCount = tasks.filter((task) => DONE_STATUSES.has(task.status)).length;
   const progress = tasks.length ? Math.round((doneCount / tasks.length) * 100) : 0;
   const taskStatusOptions = getTaskStatusesForWorkstream(workstream?.kind_key);
-  const canManageMilestone = canManage || workstream?.owner_id === user?.id;
+  const canManageMilestone =
+    canManage || myWorkstreamRole === 'workstream_admin' || workstream?.owner_id === user?.id;
 
   const assigneeOptions = useMemo(() => {
     const people = new Map<string, Profile>();

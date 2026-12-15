@@ -200,9 +200,7 @@ export default function WorkstreamDetailPage() {
         .from('workstream_members')
         .select('*, profile:profiles(*)')
         .eq('workstream_id', stream.id),
-      isAdmin || stream.owner_id === user.id
-        ? platform.from('profiles').select('*').eq('disabled', false).limit(1000)
-        : Promise.resolve({ data: [] as Profile[] }),
+      platform.from('profiles').select('*').eq('disabled', false).limit(1000),
       platform
         .from('milestones')
         .select('*')
@@ -434,8 +432,13 @@ export default function WorkstreamDetailPage() {
     toast.success('Member removed');
   };
 
-  const canManageMilestones = canManage || workstream?.owner_id === user?.id;
-  const canManageMembers = canManage || workstream?.owner_id === user?.id;
+  const isWorkstreamAdmin = members.some(
+    (member) => member.user_id === user?.id && member.role === 'workstream_admin'
+  );
+  const canManageMilestones =
+    canManage || isWorkstreamAdmin || workstream?.owner_id === user?.id;
+  const canManageMembers =
+    canManage || isWorkstreamAdmin || workstream?.owner_id === user?.id;
 
   if (loading) {
     return (
