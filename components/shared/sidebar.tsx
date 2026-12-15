@@ -15,6 +15,7 @@ import {
   CalendarDays,
   BookOpen,
   ShieldCheck,
+  type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/lib/auth-context';
@@ -22,22 +23,32 @@ import { UserAvatar } from '@/components/shared/user-avatar';
 import { getRoleLabel } from '@/lib/constants';
 import { platform } from '@/lib/platform/client';
 import { APP_NAME, APP_LOGO_URL, APP_INITIAL } from '@/lib/app-config';
+import { usePermissions } from '@/lib/use-permissions';
 
-const navItems = [
+const navItems: Array<{
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  permission?: string;
+}> = [
   { href: '/app', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/app/teams', label: 'Teams', icon: UsersRound },
   { href: '/app/calendar', label: 'Calendar', icon: CalendarDays },
   { href: '/app/notifications', label: 'Notifications', icon: Bell },
   { href: '/app/guide', label: 'Guide', icon: BookOpen },
-  { href: '/app/users', label: 'Users', icon: Users, adminOnly: true },
-  { href: '/app/roles', label: 'Roles & Permissions', icon: ShieldCheck, superAdminOnly: true },
+  { href: '/app/users', label: 'Users', icon: Users, permission: 'platform.users.view' },
+  {
+    href: '/app/roles',
+    label: 'Roles & Permissions',
+    icon: ShieldCheck,
+    permission: 'platform.roles.view',
+  },
 ];
 
 export function Sidebar() {
   const pathname = usePathname();
   const { profile } = useAuth();
-  const isAdmin = profile?.role === 'super_admin' || profile?.role === 'admin';
-  const isSuperAdmin = profile?.role === 'super_admin';
+  const { can } = usePermissions({ scope: 'platform' });
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
@@ -105,7 +116,7 @@ export function Sidebar() {
 
       <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-0.5">
         {navItems
-          .filter((item) => (!item.adminOnly || isAdmin) && (!item.superAdminOnly || isSuperAdmin))
+          .filter((item) => !item.permission || can(item.permission))
           .map((item) => {
             const isActive =
               item.href === '/app'

@@ -628,6 +628,23 @@ export const platform = {
     return new QueryBuilder<T>(table);
   },
 
+  permissions: {
+    async forScope(input: {
+      scope: 'platform' | 'team' | 'project' | 'workstream';
+      id?: string;
+    }): Promise<{ data: string[]; error: QueryError | null }> {
+      const params = new URLSearchParams({ scope: input.scope });
+      if (input.id) params.set('id', input.id);
+      const response = await apiFetch(`/api/pt/me/permissions?${params.toString()}`);
+      const body = await response.json().catch(() => null);
+      if (!response.ok) return { data: [], error: toError(response, body) };
+      return {
+        data: (body as { permissions?: string[] } | null)?.permissions ?? [],
+        error: null,
+      };
+    },
+  },
+
   channel(name: string): Channel {
     const channel = new Channel(name);
     channels.add(channel);

@@ -6,8 +6,8 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useAuth } from '@/lib/auth-context';
 import { platform } from '@/lib/platform/client';
+import { usePermissions } from '@/lib/use-permissions';
 
 type RoleRow = { id: string; name: string; description: string | null };
 type RoleScopeRow = { role_id: string; scope: string };
@@ -45,7 +45,7 @@ function roleSortIndex(roleId: string) {
 }
 
 export default function RolesPermissionsPage() {
-  const { profile } = useAuth();
+  const { can, loading: permissionsLoading } = usePermissions({ scope: 'platform' });
   const [roles, setRoles] = useState<RoleRow[]>([]);
   const [roleScopes, setRoleScopes] = useState<RoleScopeRow[]>([]);
   const [permissions, setPermissions] = useState<PermissionRow[]>([]);
@@ -54,9 +54,10 @@ export default function RolesPermissionsPage() {
   const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
 
-  const hasAccess = profile?.role === 'super_admin';
+  const hasAccess = !permissionsLoading && can('platform.roles.view');
 
   useEffect(() => {
+    if (permissionsLoading) return;
     if (!hasAccess) {
       setLoading(false);
       return;
@@ -89,7 +90,7 @@ export default function RolesPermissionsPage() {
     return () => {
       cancelled = true;
     };
-  }, [hasAccess]);
+  }, [hasAccess, permissionsLoading]);
 
   const scopesByRole = useMemo(() => {
     const map = new Map<string, string[]>();
@@ -155,21 +156,21 @@ export default function RolesPermissionsPage() {
       }));
   }, [permissions, search]);
 
-  if (!hasAccess) {
-    return (
-      <div className="text-center py-12">
-        <ShieldCheck className="mx-auto mb-3 h-8 w-8 text-muted-foreground" />
-        <p className="text-sm text-muted-foreground">You don&apos;t have permission to view roles and permissions.</p>
-      </div>
-    );
-  }
-
-  if (loading) {
+  if (permissionsLoading || loading) {
     return (
       <div className="space-y-6">
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-24" />
         <Skeleton className="h-[480px]" />
+      </div>
+    );
+  }
+
+  if (!hasAccess) {
+    return (
+      <div className="text-center py-12">
+        <ShieldCheck className="mx-auto mb-3 h-8 w-8 text-muted-foreground" />
+        <p className="text-sm text-muted-foreground">You don&apos;t have permission to view roles and permissions.</p>
       </div>
     );
   }
