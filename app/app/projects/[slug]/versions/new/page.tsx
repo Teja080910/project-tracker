@@ -5,7 +5,6 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
-import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -26,7 +25,7 @@ import { Loader2, Shield } from 'lucide-react';
 export default function NewVersionPage() {
   const params = useParams();
   const router = useRouter();
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
   const projectSlug = params.slug as string;
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -38,11 +37,11 @@ export default function NewVersionPage() {
   const [projectId, setProjectId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!user || !profile) return;
+    if (!user) return;
     (async () => {
       const { data: projectData } = await platform
         .from('projects')
-        .select('id, team_id, owner_id')
+        .select('id')
         .eq('slug', projectSlug)
         .maybeSingle();
       if (!projectData) {
@@ -50,29 +49,14 @@ export default function NewVersionPage() {
         return;
       }
       setProjectId(projectData.id);
-      if (isGlobalAdmin(profile) || projectData.owner_id === user.id) {
-        setCanManage(true);
-        setChecking(false);
-        return;
-      }
-      const [membershipRes, teamAccess] = await Promise.all([
-        platform
-          .from('project_members')
-          .select('role')
-          .eq('project_id', projectData.id)
-          .eq('user_id', user.id)
-          .maybeSingle(),
-        loadTeamAccess(user.id),
-      ]);
-      const teamRole = projectData.team_id ? teamAccess.roles.get(projectData.team_id) : undefined;
-      setCanManage(
-        membershipRes.data?.role === 'project_admin' ||
-          teamRole === 'team_admin' ||
-          teamRole === 'owner'
-      );
+      const { data: permissions } = await platform.permissions.forScope({
+        scope: 'project',
+        id: projectData.id,
+      });
+      setCanManage(permissions.includes('project.versions.create'));
       setChecking(false);
     })();
-  }, [user, profile, projectSlug]);
+  }, [user, projectSlug]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

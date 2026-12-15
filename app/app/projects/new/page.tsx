@@ -35,7 +35,6 @@ import { BackButton } from '@/components/shared/back-button';
 import { UserAvatar } from '@/components/shared/user-avatar';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
-import { isGlobalAdmin } from '@/lib/access';
 import {
   PROJECT_ROLES,
   getProjectKindLabel,
@@ -46,6 +45,7 @@ import {
 } from '@/lib/constants';
 import { cn, formatDate } from '@/lib/utils';
 import { toast } from 'sonner';
+import { usePermissions } from '@/lib/use-permissions';
 import type { Profile, WorkflowTemplate } from '@/lib/types';
 
 const FALLBACK_KINDS = [
@@ -74,7 +74,9 @@ const STEPS = ['Project', 'Template', 'People'];
 
 export default function NewProjectPage() {
   const router = useRouter();
-  const { user, profile, loading: authLoading } = useAuth();
+  const { user, loading: authLoading } = useAuth();
+  const { can: canPlatform } = usePermissions({ scope: 'platform' });
+  const canManageAllProjects = canPlatform('platform.projects.manage_all');
   const [step, setStep] = useState(1);
   const [config, setConfig] = useState<TrackerConfig | null>(null);
 
@@ -190,7 +192,7 @@ export default function NewProjectPage() {
     }
 
     const memberships: Array<{ project_id: string; user_id: string; role: string }> = [];
-    if (!isGlobalAdmin(profile)) {
+    if (!canManageAllProjects) {
       memberships.push({ project_id: projectRow.id, user_id: user.id, role: 'project_admin' });
     }
     for (const [userId, role] of Object.entries(invites)) {
@@ -390,7 +392,7 @@ export default function NewProjectPage() {
                   <p className="text-sm font-medium">Invite members</p>
                   <p className="text-xs text-muted-foreground">Optional — you can add people later.</p>
                 </div>
-                {!isGlobalAdmin(profile) && (
+                {!canManageAllProjects && (
                   <Badge variant="outline" className="gap-1">
                     <Shield className="h-3 w-3" /> You will be Project Admin
                   </Badge>

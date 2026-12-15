@@ -42,7 +42,6 @@ import { TaskListHeader, TaskListRow } from '@/components/shared/task-list-row';
 import { TaskTreeList } from '@/components/shared/task-tree';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
-import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
 import {
   MILESTONE_KINDS,
   MILESTONE_STATUSES,
@@ -58,6 +57,7 @@ import {
 import { formatDate, userLabel } from '@/lib/utils';
 import { useUrlArray, useUrlNumber, useUrlParams, useUrlString } from '@/lib/use-url-state';
 import { toast } from 'sonner';
+import { usePermissions } from '@/lib/use-permissions';
 import type { Milestone, Profile, Project, Task, Workstream } from '@/lib/types';
 
 const PAGE_SIZE = 20;
@@ -76,8 +76,6 @@ export default function MilestoneDetailPage() {
   const [milestone, setMilestone] = useState<Milestone | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [members, setMembers] = useState<Profile[]>([]);
-  const [myWorkstreamRole, setMyWorkstreamRole] = useState<string | null>(null);
-  const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const [editOpen, setEditOpen] = useState(false);
@@ -171,24 +169,6 @@ export default function MilestoneDetailPage() {
       return;
     }
 
-    const [membershipRes, teamAccess] = await Promise.all([
-      platform
-        .from('project_members')
-        .select('role')
-        .eq('project_id', projectRow.id)
-        .eq('user_id', user.id)
-        .maybeSingle(),
-      loadTeamAccess(user.id),
-    ]);
-    const teamRole = projectRow.team_id ? teamAccess.roles.get(projectRow.team_id) : undefined;
-    const isAdmin =
-      isGlobalAdmin(profile) ||
-      projectRow.owner_id === user.id ||
-      (membershipRes.data as { role?: string } | null)?.role === 'project_admin' ||
-      teamRole === 'team_admin' ||
-      teamRole === 'owner';
-    setCanManage(!!isAdmin);
-
     const { data: milestoneData } = await platform
       .from('milestones')
       .select('*')
@@ -201,7 +181,7 @@ export default function MilestoneDetailPage() {
       setLoading(false);
       return;
     }
-    const [tasksRes, membersRes, myWorkstreamRoleRes] = await Promise.all([
+    const [tasksRes, membersRes] = await Promise.all([
       platform
         .from('tasks')
         .select('*, assignee:profiles!assignee_id(*)')
@@ -211,12 +191,6 @@ export default function MilestoneDetailPage() {
         .from('project_members')
         .select('profile:profiles(*)')
         .eq('project_id', projectRow.id),
-      platform
-        .from('workstream_members')
-        .select('role')
-        .eq('workstream_id', stream.id)
-        .eq('user_id', user.id)
-        .maybeSingle(),
     ]);
     setTasks(((tasksRes.data as Task[]) ?? []).filter((task) => !task.deleted_at));
     setMembers(
@@ -224,7 +198,6 @@ export default function MilestoneDetailPage() {
         .map((member) => member.profile)
         .filter((person): person is Profile => !!person)
     );
-    setMyWorkstreamRole((myWorkstreamRoleRes.data as { role?: string } | null)?.role ?? null);
     setLoading(false);
   }, [user, profile, projectSlug, wsSlug, milestoneSlug]);
 
@@ -235,8 +208,9 @@ export default function MilestoneDetailPage() {
   const doneCount = tasks.filter((task) => DONE_STATUSES.has(task.status)).length;
   const progress = tasks.length ? Math.round((doneCount / tasks.length) * 100) : 0;
   const taskStatusOptions = getTaskStatusesForWorkstream(workstream?.kind_key);
-  const canManageMilestone =
-    canManage || myWorkstreamRole === 'workstream_admin' || workstream?.owner_id === user?.id;
+  const { can } = usePermissions(workstream ? { scope: 'workstream', id: workstream.id } : null);
+  const canManageMilestone = can('milestone.update') || can('milestone.archive');
+  const canCreateTask = can('task.create');
 
   const assigneeOptions = useMemo(() => {
     const people = new Map<string, Profile>();
@@ -434,10 +408,12 @@ export default function MilestoneDetailPage() {
               <Button variant="outline" size="sm" className="w-full sm:w-auto" asChild>
                 <Link href={backHref}>Open workstream</Link>
               </Button>
-              <Button size="sm" className="w-full sm:w-auto" onClick={() => setTaskDialogOpen(true)}>
-                <Plus className="mr-1.5 h-4 w-4" />
-                Add task
-              </Button>
+              {canCreateTask && (
+                <Button size="sm" className="w-full sm:w-auto" onClick={() => setTaskDialogOpen(true)}>
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  Add task
+                </Button>
+              )}
               {canManageMilestone && (
                 <div className="hidden sm:block">
                   <DropdownMenu>

@@ -18,7 +18,6 @@ import {
   Pencil,
   Plus,
   Search,
-  User,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -53,15 +52,15 @@ import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { MultiSelect } from '@/components/shared/multi-select';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
-import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
 import {
   WORKSTREAM_PRESETS,
   getWorkstreamKindLabel,
   loadTrackerConfig,
   type TrackerConfig,
 } from '@/lib/constants';
-import { cn, formatDate, userLabel } from '@/lib/utils';
+import { cn, formatDate } from '@/lib/utils';
 import { useUrlArray, useUrlString } from '@/lib/use-url-state';
+import { usePermissions } from '@/lib/use-permissions';
 import { toast } from 'sonner';
 import type { Profile, Project, Workstream } from '@/lib/types';
 
@@ -73,32 +72,31 @@ interface Counts {
 
 export default function WorkstreamsPage() {
   const params = useParams();
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
   const projectSlug = params.slug as string;
 
   const [project, setProject] = useState<Project | null>(null);
   const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
-  const [profiles, setProfiles] = useState<Profile[]>([]);
   const [counts, setCounts] = useState<Counts>({ tasks: {}, docs: {}, assets: {} });
   const [milestoneCounts, setMilestoneCounts] = useState<Record<string, { total: number; completed: number }>>({});
   const [config, setConfig] = useState<TrackerConfig | null>(null);
-  const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
+  const { can } = usePermissions(project ? { scope: 'project', id: project.id } : null);
+  const canCreateWorkstream = can('project.workstreams.create');
+  const canUpdateWorkstream = can('project.workstreams.update');
+  const canArchiveWorkstream = can('project.workstreams.archive');
   const [search, setSearch] = useUrlString('q');
   const [kindFilters, setKindFilters] = useUrlArray('kinds');
-  const [ownerFilters, setOwnerFilters] = useUrlArray('owners');
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [newPreset, setNewPreset] = useState('custom');
   const [newName, setNewName] = useState('');
   const [newKind, setNewKind] = useState('general');
-  const [newOwner, setNewOwner] = useState('none');
   const [saving, setSaving] = useState(false);
 
   const [editTarget, setEditTarget] = useState<Workstream | null>(null);
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
-  const [editOwner, setEditOwner] = useState('none');
   const [editKind, setEditKind] = useState('general');
   const [editPreset, setEditPreset] = useState('custom');
   const [editSaving, setEditSaving] = useState(false);
@@ -111,7 +109,7 @@ export default function WorkstreamsPage() {
   }, []);
 
   const fetchData = useCallback(async () => {
-    if (!user || !profile) return;
+    if (!user) return;
     setLoading(true);
     const { data: projectData } = await platform
       .from('projects')
@@ -125,31 +123,12 @@ export default function WorkstreamsPage() {
       return;
     }
 
-    const [membershipRes, teamAccess] = await Promise.all([
-      platform
-        .from('project_members')
-        .select('role')
-        .eq('project_id', projectRow.id)
-        .eq('user_id', user.id)
-        .maybeSingle(),
-      loadTeamAccess(user.id),
-    ]);
-    const teamRole = projectRow.team_id ? teamAccess.roles.get(projectRow.team_id) : undefined;
-    const isAdmin =
-      isGlobalAdmin(profile) ||
-      projectRow.owner_id === user.id ||
-      (membershipRes.data as { role?: string } | null)?.role === 'project_admin' ||
-      teamRole === 'team_admin' ||
-      teamRole === 'owner';
-    setCanManage(!!isAdmin);
-
-    const [streamsRes, profilesRes, milestonesRes] = await Promise.all([
+    const [streamsRes, milestonesRes] = await Promise.all([
       platform
         .from('workstreams')
         .select('*')
         .eq('project_id', projectRow.id)
         .order('position', { ascending: true }),
-      platform.from('profiles').select('*').eq('disabled', false).limit(1000),
       platform
         .from('milestones')
         .select('workstream_id, status, archived_at')
@@ -157,7 +136,6 @@ export default function WorkstreamsPage() {
     ]);
     const streams = ((streamsRes.data as Workstream[]) ?? []).filter((stream) => !stream.archived_at);
     setWorkstreams(streams);
-    setProfiles((profilesRes.data as Profile[]) ?? []);
     const nextMilestoneCounts: Record<string, { total: number; completed: number }> = {};
     for (const milestone of (milestonesRes.data as Array<{ workstream_id: string; status: string; archived_at: string | null }>) ?? []) {
       if (milestone.archived_at) continue;
@@ -193,7 +171,7 @@ export default function WorkstreamsPage() {
       setCounts({ tasks: {}, docs: {}, assets: {} });
     }
     setLoading(false);
-  }, [user, profile, projectSlug]);
+  }, [user, projectSlug]);
 
   useEffect(() => {
     void fetchData();
@@ -228,7 +206,6 @@ export default function WorkstreamsPage() {
     setEditTarget(stream);
     setEditName(stream.name);
     setEditDescription(stream.description ?? '');
-    setEditOwner(stream.owner_id ?? 'none');
     setEditKind(stream.kind_key);
     const preset = WORKSTREAM_PRESETS.find(
       (item) => item.name.toLowerCase() === stream.name.trim().toLowerCase()
@@ -247,7 +224,6 @@ export default function WorkstreamsPage() {
       .update({
         name: editName.trim(),
         description: editDescription.trim() || null,
-        owner_id: editOwner === 'none' ? null : editOwner,
         kind_key: editKind,
       })
       .eq('id', editTarget.id);
@@ -294,7 +270,6 @@ export default function WorkstreamsPage() {
       name: newName.trim(),
       slug: `${newName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'stream'}-${Date.now().toString(36).slice(-4)}`,
       description: null,
-      owner_id: newOwner === 'none' ? null : newOwner,
       status: 'planned',
       workflow_template_id:
         config?.workflowTemplates.find(
@@ -313,7 +288,6 @@ export default function WorkstreamsPage() {
     setNewPreset('custom');
     setNewName('');
     setNewKind('general');
-    setNewOwner('none');
     await fetchData();
     toast.success('Workstream created');
   };
@@ -322,17 +296,12 @@ export default function WorkstreamsPage() {
     value: kind,
     label: getWorkstreamKindLabel(kind),
   }));
-  const ownerOptions = profiles
-    .filter((person) => workstreams.some((stream) => stream.owner_id === person.id))
-    .map((person) => ({ value: person.id, label: userLabel(person) }));
-
   const filtered = workstreams.filter((stream) => {
     const matchesSearch = `${stream.name} ${getWorkstreamKindLabel(stream.kind_key)}`
       .toLowerCase()
       .includes(search.toLowerCase());
     if (!matchesSearch) return false;
     if (kindFilters.length > 0 && !kindFilters.includes(stream.kind_key)) return false;
-    if (ownerFilters.length > 0 && !ownerFilters.includes(stream.owner_id ?? '')) return false;
     return true;
   });
 
@@ -361,7 +330,7 @@ export default function WorkstreamsPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 animate-fade-in-up sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-2xl font-semibold tracking-tight">Workstreams</h1>
-        {canManage && (
+        {canCreateWorkstream && (
           <Button onClick={() => setDialogOpen(true)}>
             <Plus className="h-4 w-4 mr-2" />
             New Workstream
@@ -387,14 +356,6 @@ export default function WorkstreamsPage() {
           searchPlaceholder="Search kinds..."
           className="w-full sm:w-40"
         />
-        <MultiSelect
-          options={ownerOptions}
-          selected={ownerFilters}
-          onChange={setOwnerFilters}
-          placeholder="All owners"
-          searchPlaceholder="Search owners..."
-          className="w-full sm:w-44"
-        />
       </div>
 
       {filtered.length === 0 ? (
@@ -402,16 +363,15 @@ export default function WorkstreamsPage() {
           <CardContent className="py-6">
             <EmptyState
               icon={Layers3}
-              title={search || kindFilters.length > 0 || ownerFilters.length > 0 ? 'No workstreams found' : 'No workstreams yet'}
-              description={search || kindFilters.length > 0 || ownerFilters.length > 0 ? 'Try adjusting the filters' : 'Create a workstream to organize work in this project'}
-              action={canManage && !search && kindFilters.length === 0 && ownerFilters.length === 0 ? <Button size="sm" onClick={() => setDialogOpen(true)}>New Workstream</Button> : undefined}
+              title={search || kindFilters.length > 0 ? 'No workstreams found' : 'No workstreams yet'}
+              description={search || kindFilters.length > 0 ? 'Try adjusting the filters' : 'Create a workstream to organize work in this project'}
+              action={canCreateWorkstream && !search && kindFilters.length === 0 ? <Button size="sm" onClick={() => setDialogOpen(true)}>New Workstream</Button> : undefined}
             />
           </CardContent>
         </Card>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((stream, index) => {
-            const owner = profiles.find((person) => person.id === stream.owner_id);
             const milestoneCount = milestoneCounts[stream.id] ?? { total: 0, completed: 0 };
             return (
               <Card
@@ -429,7 +389,7 @@ export default function WorkstreamsPage() {
                         <Layers3 className="h-4 w-4" />
                       </div>
                       <div className="pointer-events-auto flex items-center gap-1">
-                        {canManage && (
+                        {(canUpdateWorkstream || canArchiveWorkstream) && (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <Button variant="ghost" size="icon" className="h-7 w-7">
@@ -464,10 +424,6 @@ export default function WorkstreamsPage() {
                       )}
                     </div>
                     <div className="mt-auto flex flex-wrap items-center gap-3 border-t border-border/60 pt-3 text-[11px] text-muted-foreground">
-                      <span className="flex items-center gap-1">
-                        <User className="h-3 w-3" />
-                        {owner ? owner.full_name ?? owner.email : 'Unassigned'}
-                      </span>
                       <span className="flex items-center gap-1"><FolderKanban className="h-3 w-3" />{counts.tasks[stream.id] ?? 0}</span>
                       <span className="flex items-center gap-1"><FileText className="h-3 w-3" />{counts.docs[stream.id] ?? 0}</span>
                       <span className="flex items-center gap-1"><Package className="h-3 w-3" />{counts.assets[stream.id] ?? 0}</span>
@@ -528,20 +484,6 @@ export default function WorkstreamsPage() {
                 rows={3}
               />
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label>Owner</Label>
-                <Select value={editOwner} onValueChange={setEditOwner}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Unassigned</SelectItem>
-                    {profiles.map((person) => (
-                      <SelectItem key={person.id} value={person.id}>{userLabel(person)}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
           </div>
           <DialogFooter>
             <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
@@ -591,18 +533,6 @@ export default function WorkstreamsPage() {
             <div className="space-y-2">
               <Label htmlFor="ws-name">Name *</Label>
               <Input id="ws-name" value={newName} onChange={(event) => setNewName(event.target.value)} autoFocus />
-            </div>
-            <div className="space-y-2">
-              <Label>Owner</Label>
-              <Select value={newOwner} onValueChange={setNewOwner}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Unassigned</SelectItem>
-                  {profiles.map((person) => (
-                    <SelectItem key={person.id} value={person.id}>{userLabel(person)}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
             </div>
           </div>
           <DialogFooter>

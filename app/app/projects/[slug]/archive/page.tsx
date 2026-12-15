@@ -19,7 +19,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { EmptyState } from '@/components/shared/empty-state';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
-import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
 import { getAssetKindLabel, getWorkstreamKindLabel } from '@/lib/constants';
 import { cn, formatDate } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -37,7 +36,7 @@ interface ArchiveRow {
 export default function ArchivePage() {
   const params = useParams();
   const router = useRouter();
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
   const projectSlug = params.slug as string;
 
   const [project, setProject] = useState<Project | null>(null);
@@ -52,7 +51,7 @@ export default function ArchivePage() {
   });
 
   const fetchData = useCallback(async () => {
-    if (!user || !profile) return;
+    if (!user) return;
     setLoading(true);
     const { data: projectData } = await platform
       .from('projects')
@@ -66,23 +65,16 @@ export default function ArchivePage() {
       return;
     }
 
-    const [membershipRes, teamAccess] = await Promise.all([
-      platform
-        .from('project_members')
-        .select('role')
-        .eq('project_id', projectRow.id)
-        .eq('user_id', user.id)
-        .maybeSingle(),
-      loadTeamAccess(user.id),
-    ]);
-    const teamRole = projectRow.team_id ? teamAccess.roles.get(projectRow.team_id) : undefined;
-    const isAdmin =
-      isGlobalAdmin(profile) ||
-      projectRow.owner_id === user.id ||
-      (membershipRes.data as { role?: string } | null)?.role === 'project_admin' ||
-      teamRole === 'team_admin' ||
-      teamRole === 'owner';
-    setCanManage(!!isAdmin);
+    const { data: permissions } = await platform.permissions.forScope({
+      scope: 'project',
+      id: projectRow.id,
+    });
+    setCanManage(
+      permissions.includes('project.docs.archive') ||
+        permissions.includes('project.assets.archive') ||
+        permissions.includes('project.workstreams.archive') ||
+        permissions.includes('task.delete')
+    );
 
     const [streamsRes, tasksRes, docsRes, assetsRes] = await Promise.all([
       platform.from('workstreams').select('*').eq('project_id', projectRow.id),
@@ -131,7 +123,7 @@ export default function ArchivePage() {
         })),
     });
     setLoading(false);
-  }, [user, profile, projectSlug]);
+  }, [user, projectSlug]);
 
   useEffect(() => {
     void fetchData();

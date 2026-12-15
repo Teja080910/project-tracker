@@ -66,11 +66,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Project not found' }, { status: 404 });
   }
   const project = projectRes.body;
-  const member = project.members?.find((row) => row.userId === me.body.id);
-  const allowed =
-    ['super_admin', 'admin'].includes(me.body.role) ||
-    project.ownerId === me.body.id ||
-    (member ? ['developer', 'project_admin'].includes(member.role) : false);
+  const permissionRes = await api<{ permissions?: string[] }>(
+    `/api/pt/me/permissions?scope=project&id=${encodeURIComponent(projectId)}`,
+    token,
+  );
+  const allowed = !!permissionRes.body?.permissions?.includes('project.apks.upload');
   if (!allowed) {
     return NextResponse.json({ error: 'You are not allowed to upload APKs to this project' }, { status: 403 });
   }

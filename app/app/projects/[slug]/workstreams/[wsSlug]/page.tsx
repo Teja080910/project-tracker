@@ -54,7 +54,6 @@ import {
 } from '@/components/ui/dialog';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
-import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
 import {
   getRoleLabel,
   getTaskStatusesForWorkstream,
@@ -67,6 +66,7 @@ import {
 import { cn, formatDate, userLabel, userUrlHandle } from '@/lib/utils';
 import { useUrlArray, useUrlString } from '@/lib/use-url-state';
 import { toast } from 'sonner';
+import { usePermissions } from '@/lib/use-permissions';
 import type {
   Milestone,
   MilestoneKind,
@@ -102,13 +102,12 @@ const MILESTONE_STATUSES: { value: MilestoneStatus; label: string }[] = [
 
 export default function WorkstreamDetailPage() {
   const params = useParams();
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
   const projectSlug = params.slug as string;
   const wsSlug = params.wsSlug as string;
 
   const [project, setProject] = useState<Project | null>(null);
   const [workstream, setWorkstream] = useState<Workstream | null>(null);
-  const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -146,7 +145,7 @@ export default function WorkstreamDetailPage() {
   const [memberRemoveSaving, setMemberRemoveSaving] = useState(false);
 
   const fetchData = useCallback(async () => {
-    if (!user || !profile) return;
+    if (!user) return;
     setLoading(true);
     const { data: projectData } = await platform
       .from('projects')
@@ -171,24 +170,6 @@ export default function WorkstreamDetailPage() {
       setLoading(false);
       return;
     }
-
-    const [membershipRes, teamAccess] = await Promise.all([
-      platform
-        .from('project_members')
-        .select('role')
-        .eq('project_id', projectRow.id)
-        .eq('user_id', user.id)
-        .maybeSingle(),
-      loadTeamAccess(user.id),
-    ]);
-    const teamRole = projectRow.team_id ? teamAccess.roles.get(projectRow.team_id) : undefined;
-    const isAdmin =
-      isGlobalAdmin(profile) ||
-      projectRow.owner_id === user.id ||
-      (membershipRes.data as { role?: string } | null)?.role === 'project_admin' ||
-      teamRole === 'team_admin' ||
-      teamRole === 'owner';
-    setCanManage(!!isAdmin);
 
     const [tasksRes, wsMembersRes, profilesRes, milestonesRes] = await Promise.all([
       platform
@@ -215,7 +196,7 @@ export default function WorkstreamDetailPage() {
     setProfiles((profilesRes.data as Profile[]) ?? []);
     setMilestones(((milestonesRes.data as Milestone[]) ?? []).filter((row) => !row.archived_at));
     setLoading(false);
-  }, [user, profile, projectSlug, wsSlug]);
+  }, [user, projectSlug, wsSlug]);
 
   useEffect(() => {
     void fetchData();
@@ -432,13 +413,14 @@ export default function WorkstreamDetailPage() {
     toast.success('Member removed');
   };
 
-  const isWorkstreamAdmin = members.some(
-    (member) => member.user_id === user?.id && member.role === 'workstream_admin'
-  );
+  const { can } = usePermissions(workstream ? { scope: 'workstream', id: workstream.id } : null);
+  const canManageWorkstream = can('workstream.update') || can('workstream.archive');
   const canManageMilestones =
-    canManage || isWorkstreamAdmin || workstream?.owner_id === user?.id;
+    can('milestone.create') || can('milestone.update') || can('milestone.archive');
   const canManageMembers =
-    canManage || isWorkstreamAdmin || workstream?.owner_id === user?.id;
+    can('workstream.members.add') ||
+    can('workstream.members.update_role') ||
+    can('workstream.members.remove');
 
   if (loading) {
     return (
@@ -482,7 +464,7 @@ export default function WorkstreamDetailPage() {
             </div>
           </div>
         </div>
-        {canManage ? (
+        {canManageWorkstream ? (
           <div className="shrink-0 justify-self-end">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

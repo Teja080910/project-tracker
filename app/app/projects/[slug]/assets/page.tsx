@@ -40,7 +40,6 @@ import {
 import { EmptyState } from '@/components/shared/empty-state';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
-import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
 import { getAssetKindLabel, getWorkstreamKindLabel } from '@/lib/constants';
 import { cn, formatDate } from '@/lib/utils';
 import { useUrlString } from '@/lib/use-url-state';
@@ -58,7 +57,7 @@ function AssetIcon({ kind }: { kind: string }) {
 
 export default function AssetsPage() {
   const params = useParams();
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
   const projectSlug = params.slug as string;
 
   const [project, setProject] = useState<Project | null>(null);
@@ -78,7 +77,7 @@ export default function AssetsPage() {
   const [saving, setSaving] = useState(false);
 
   const fetchData = useCallback(async () => {
-    if (!user || !profile) return;
+    if (!user) return;
     setLoading(true);
     const { data: projectData } = await platform
       .from('projects')
@@ -92,23 +91,15 @@ export default function AssetsPage() {
       return;
     }
 
-    const [membershipRes, teamAccess] = await Promise.all([
-      platform
-        .from('project_members')
-        .select('role')
-        .eq('project_id', projectRow.id)
-        .eq('user_id', user.id)
-        .maybeSingle(),
-      loadTeamAccess(user.id),
-    ]);
-    const teamRole = projectRow.team_id ? teamAccess.roles.get(projectRow.team_id) : undefined;
-    const isAdmin =
-      isGlobalAdmin(profile) ||
-      projectRow.owner_id === user.id ||
-      (membershipRes.data as { role?: string } | null)?.role === 'project_admin' ||
-      teamRole === 'team_admin' ||
-      teamRole === 'owner';
-    setCanManage(!!isAdmin);
+    const { data: permissions } = await platform.permissions.forScope({
+      scope: 'project',
+      id: projectRow.id,
+    });
+    setCanManage(
+      permissions.includes('project.assets.upload') ||
+        permissions.includes('project.assets.update') ||
+        permissions.includes('project.assets.delete')
+    );
 
     const [assetsRes, streamsRes] = await Promise.all([
       platform
@@ -126,7 +117,7 @@ export default function AssetsPage() {
     setAssets(((assetsRes.data as ProjectAsset[]) ?? []).filter((asset) => !asset.archived_at));
     setWorkstreams((streamsRes.data as Workstream[]) ?? []);
     setLoading(false);
-  }, [user, profile, projectSlug]);
+  }, [user, projectSlug]);
 
   useEffect(() => {
     void fetchData();

@@ -10,7 +10,6 @@ interface AuthContextValue {
   session: Session | null;
   profile: Profile | null;
   loading: boolean;
-  teamAdmin: boolean;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -20,7 +19,6 @@ const AuthContext = createContext<AuthContextValue>({
   session: null,
   profile: null,
   loading: true,
-  teamAdmin: false,
   signOut: async () => {},
   refreshProfile: async () => {},
 });
@@ -29,14 +27,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [teamAdmin, setTeamAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const clearAuth = () => {
     setSession(null);
     setUser(null);
     setProfile(null);
-    setTeamAdmin(false);
     setLoading(false);
   };
 
@@ -56,15 +52,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return false;
     }
     setProfile(profile);
-
-    const [memberships, ownedTeams] = await Promise.all([
-      platform.from('team_members').select('role').eq('user_id', uid),
-      platform.from('teams').select('id').eq('owner_id', uid),
-    ]);
-    setTeamAdmin(
-      (memberships.data ?? []).some((row: { role?: string }) => row.role === 'team_admin') ||
-        (ownedTeams.data ?? []).length > 0
-    );
     return true;
   };
 
@@ -124,7 +111,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOut = async () => {
     await platform.auth.signOut();
     setProfile(null);
-    setTeamAdmin(false);
   };
 
   const refreshProfile = async () => {
@@ -133,7 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, session, profile, loading, teamAdmin, signOut, refreshProfile }}
+      value={{ user, session, profile, loading, signOut, refreshProfile }}
     >
       {children}
     </AuthContext.Provider>

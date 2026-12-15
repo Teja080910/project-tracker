@@ -41,7 +41,6 @@ import { UserAvatar } from '@/components/shared/user-avatar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
-import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
 import { getStakeholderRoleLabel } from '@/lib/constants';
 import { formatDate, userLabel } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -64,7 +63,7 @@ const emptyForm = {
 
 export default function StakeholdersPage() {
   const params = useParams();
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
   const projectSlug = params.slug as string;
 
   const [project, setProject] = useState<Project | null>(null);
@@ -79,7 +78,7 @@ export default function StakeholdersPage() {
   const [saving, setSaving] = useState(false);
 
   const fetchData = useCallback(async () => {
-    if (!user || !profile) return;
+    if (!user) return;
     setLoading(true);
     const { data: projectData } = await platform
       .from('projects')
@@ -93,23 +92,15 @@ export default function StakeholdersPage() {
       return;
     }
 
-    const [membershipRes, teamAccess] = await Promise.all([
-      platform
-        .from('project_members')
-        .select('role')
-        .eq('project_id', projectRow.id)
-        .eq('user_id', user.id)
-        .maybeSingle(),
-      loadTeamAccess(user.id),
-    ]);
-    const teamRole = projectRow.team_id ? teamAccess.roles.get(projectRow.team_id) : undefined;
-    const isAdmin =
-      isGlobalAdmin(profile) ||
-      projectRow.owner_id === user.id ||
-      (membershipRes.data as { role?: string } | null)?.role === 'project_admin' ||
-      teamRole === 'team_admin' ||
-      teamRole === 'owner';
-    setCanManage(!!isAdmin);
+    const { data: permissions } = await platform.permissions.forScope({
+      scope: 'project',
+      id: projectRow.id,
+    });
+    const canManageStakeholders =
+      permissions.includes('project.stakeholders.create') ||
+      permissions.includes('project.stakeholders.update') ||
+      permissions.includes('project.stakeholders.delete');
+    setCanManage(canManageStakeholders);
 
     const [stakeholdersRes, profilesRes] = await Promise.all([
       platform
@@ -117,14 +108,14 @@ export default function StakeholdersPage() {
         .select('*, profile:profiles(*)')
         .eq('project_id', projectRow.id)
         .order('created_at', { ascending: true }),
-      isAdmin ? platform.from('profiles').select('*').eq('disabled', false).limit(1000) : Promise.resolve({ data: [] as Profile[] }),
+      canManageStakeholders ? platform.from('profiles').select('*').eq('disabled', false).limit(1000) : Promise.resolve({ data: [] as Profile[] }),
     ]);
     setRows(
       ((stakeholdersRes.data as ProjectStakeholder[]) ?? []).filter((row) => showArchived || !row.archived_at)
     );
     setProfiles((profilesRes.data as Profile[]) ?? []);
     setLoading(false);
-  }, [user, profile, projectSlug, showArchived]);
+  }, [user, projectSlug, showArchived]);
 
   useEffect(() => {
     void fetchData();

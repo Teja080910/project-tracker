@@ -44,9 +44,9 @@ import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { ProjectCard } from '@/components/shared/project-card';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
-import { isGlobalAdmin, loadTeamAccess, type TeamAccess } from '@/lib/access';
 import { TEAM_ROLES, getRoleLabel } from '@/lib/constants';
 import { cn, formatDate } from '@/lib/utils';
+import { usePermissions } from '@/lib/use-permissions';
 import { toast } from 'sonner';
 import type { Profile, Project, Team, TeamMember, TeamRole } from '@/lib/types';
 
@@ -57,11 +57,9 @@ export default function TeamDetailPage() {
   const slug = params.slug as string;
 
   const [team, setTeam] = useState<Team | null>(null);
-  const [ownerProfile, setOwnerProfile] = useState<Profile | null>(null);
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [access, setAccess] = useState<TeamAccess | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -86,7 +84,12 @@ export default function TeamDetailPage() {
   const [removeMemberTarget, setRemoveMemberTarget] = useState<TeamMember | null>(null);
   const [removeMemberLoading, setRemoveMemberLoading] = useState(false);
 
-  const globalAdmin = isGlobalAdmin(profile);
+  const { can } = usePermissions(team ? { scope: 'team', id: team.id } : null);
+  const canManageTeam = can('team.update');
+  const canCreateProject = can('team.projects.create');
+  const canAddMember = can('team.members.add');
+  const canUpdateMemberRole = can('team.members.update_role');
+  const canRemoveMember = can('team.members.remove');
 
   const fetchTeam = useCallback(async () => {
     if (!user || !profile) return;
@@ -99,7 +102,7 @@ export default function TeamDetailPage() {
       return;
     }
 
-    const [memberRes, projectRes, accessData, ownerRes] = await Promise.all([
+    const [memberRes, projectRes, profileRes] = await Promise.all([
       platform
         .from('team_members')
         .select('*, profile:profiles(*)')
@@ -110,35 +113,22 @@ export default function TeamDetailPage() {
         .select('*, team:teams(*)')
         .eq('team_id', teamRow.id)
         .order('created_at', { ascending: false }),
-      loadTeamAccess(user.id),
-      platform.from('profiles').select('*').eq('id', teamRow.owner_id).maybeSingle(),
+      platform.from('profiles').select('*').eq('disabled', false).order('full_name', { ascending: true }),
     ]);
 
     setMembers((memberRes.data as unknown as TeamMember[]) ?? []);
     setProjects((projectRes.data as unknown as Project[]) ?? []);
-    setAccess(accessData);
-    setOwnerProfile((ownerRes.data as Profile | null) ?? null);
+    setProfiles((profileRes.data as Profile[]) ?? []);
     setEditName(teamRow.name);
     setEditDescription(teamRow.description ?? '');
 
-    if (isGlobalAdmin(profile) || accessData.adminTeamIds.has(teamRow.id) || teamRow.owner_id === user.id) {
-      const { data: profileRows } = await platform
-        .from('profiles')
-        .select('*')
-        .eq('disabled', false)
-        .order('full_name', { ascending: true });
-      setProfiles((profileRows as Profile[]) ?? []);
-    }
-
     setLoading(false);
-  }, [user, profile, slug]);
+  }, [user, slug]);
 
   useEffect(() => {
     fetchTeam();
   }, [fetchTeam]);
 
-  const canManage = !!team && (globalAdmin || access?.adminTeamIds.has(team.id) || team.owner_id === user?.id);
-  const isOwner = !!team && team.owner_id === user?.id;
 
   const saveTeam = async () => {
     if (!team) return;
@@ -262,13 +252,11 @@ export default function TeamDetailPage() {
       return;
     }
 
-    if (globalAdmin) {
-      await platform.from('project_members').insert({
-        project_id: data.id,
-        user_id: user.id,
-        role: 'project_admin',
-      });
-    }
+    await platform.from('project_members').insert({
+      project_id: data.id,
+      user_id: user.id,
+      role: 'project_admin',
+    });
     await platform.from('activity_logs').insert({
       project_id: data.id,
       user_id: user.id,
@@ -322,14 +310,9 @@ export default function TeamDetailPage() {
             <UsersRound className="h-4 w-4" />
           </div>
           <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl">{team.name}</h1>
-          {isOwner && <Badge variant="outline" className="shrink-0 text-[10px]">Owner</Badge>}
-          {!isOwner && access?.roles.get(team.id) && (
-            <Badge variant="outline" className="shrink-0 text-[10px]">
-              {getRoleLabel(access.roles.get(team.id)!)}
-            </Badge>
-          )}
+
         </div>
-        {canManage ? (
+        {canManageTeam ? (
           <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
             <DialogTrigger asChild>
               <Button variant="outline" size="sm" className="shrink-0 justify-self-end px-2.5 sm:px-3" aria-label="Team settings">
@@ -384,7 +367,7 @@ export default function TeamDetailPage() {
       <div className="space-y-4 animate-fade-in-up stagger-1">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-medium">Projects ({projects.length})</h3>
-          {canManage && (
+          {canCreateProject && (
             <Dialog open={projectModalOpen} onOpenChange={setProjectModalOpen}>
               <DialogTrigger asChild>
                 <Button size="sm">
@@ -443,7 +426,7 @@ export default function TeamDetailPage() {
               <EmptyState
                 icon={FolderKanban}
                 title="No projects yet"
-                description={canManage ? 'Create the first project for this team' : 'Team projects will appear here'}
+                description={canCreateProject ? 'Create the first project for this team' : 'Team projects will appear here'}
               />
             </CardContent>
           </Card>
@@ -459,9 +442,9 @@ export default function TeamDetailPage() {
       <div className="space-y-4 animate-fade-in-up stagger-2">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-medium">
-            Members ({members.some((m) => m.user_id === team.owner_id) ? members.length : members.length + 1})
+            Members ({members.length})
           </h3>
-          {canManage && (
+          {canAddMember && (
             <Dialog open={addMemberOpen} onOpenChange={setAddMemberOpen}>
               <DialogTrigger asChild>
                 <Button size="sm">
@@ -534,16 +517,6 @@ export default function TeamDetailPage() {
         </div>
 
         <div className="space-y-1">
-          <div className="flex items-center gap-3 px-3 py-2 rounded-md border border-border bg-muted/30">
-            <UserAvatar profile={ownerProfile} className="h-8 w-8" />
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium truncate">
-                {ownerProfile?.full_name ?? ownerProfile?.email ?? 'Team owner'}
-              </p>
-              <p className="text-xs text-muted-foreground">Team owner</p>
-            </div>
-            <Badge variant="outline" className="text-xs">Owner</Badge>
-          </div>
           {members.map((member) => (
             <div
               key={member.id}
@@ -556,24 +529,30 @@ export default function TeamDetailPage() {
                   <p className="text-xs text-muted-foreground truncate">{member.profile?.email}</p>
                 </div>
               </div>
-              {canManage ? (
+              {canUpdateMemberRole || canRemoveMember ? (
                 <div className="flex items-center gap-2 sm:shrink-0">
-                  <Select value={member.role} onValueChange={(value) => updateMemberRole(member.id, value as TeamRole)}>
-                    <SelectTrigger className="h-8 flex-1 sm:flex-none sm:w-36 text-xs"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {TEAM_ROLES.map((role) => (
-                        <SelectItem key={role.value} value={role.value}>{role.label}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
-                    onClick={() => setRemoveMemberTarget(member)}
-                  >
-                    <X className="h-4 w-4" />
-                  </Button>
+                  {canUpdateMemberRole ? (
+                    <Select value={member.role} onValueChange={(value) => updateMemberRole(member.id, value as TeamRole)}>
+                      <SelectTrigger className="h-8 flex-1 sm:flex-none sm:w-36 text-xs"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {TEAM_ROLES.map((role) => (
+                          <SelectItem key={role.value} value={role.value}>{role.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <Badge variant="outline" className="self-start text-xs sm:self-auto">{getRoleLabel(member.role)}</Badge>
+                  )}
+                  {canRemoveMember && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+                      onClick={() => setRemoveMemberTarget(member)}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  )}
                 </div>
               ) : (
                 <Badge variant="outline" className="self-start text-xs sm:self-auto">{getRoleLabel(member.role)}</Badge>

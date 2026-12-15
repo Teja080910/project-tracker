@@ -21,9 +21,9 @@ import {
 import { EmptyState } from '@/components/shared/empty-state';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
-import { isGlobalAdmin, loadTeamAccess, type TeamAccess } from '@/lib/access';
 import { getRoleLabel } from '@/lib/constants';
 import { useUrlString } from '@/lib/use-url-state';
+import { usePermissions } from '@/lib/use-permissions';
 import { toast } from 'sonner';
 import type { Team } from '@/lib/types';
 
@@ -35,7 +35,6 @@ interface TeamCounts {
 export default function TeamsPage() {
   const { profile, user } = useAuth();
   const [teams, setTeams] = useState<Team[]>([]);
-  const [access, setAccess] = useState<TeamAccess | null>(null);
   const [counts, setCounts] = useState<TeamCounts>({ members: {}, projects: {} });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useUrlString('q');
@@ -44,15 +43,15 @@ export default function TeamsPage() {
   const [description, setDescription] = useState('');
   const [creating, setCreating] = useState(false);
 
-  const globalAdmin = isGlobalAdmin(profile);
+  const { can } = usePermissions({ scope: 'platform' });
+  const canManageTeams = can('platform.teams.manage_all');
 
   const fetchTeams = useCallback(async () => {
     if (!user || !profile) return;
-    const [teamsRes, memberRes, projectRes, teamAccess] = await Promise.all([
+    const [teamsRes, memberRes, projectRes] = await Promise.all([
       platform.from('teams').select('*').order('name', { ascending: true }),
       platform.from('team_members').select('team_id').limit(1000),
       platform.from('projects').select('id, team_id').limit(1000),
-      loadTeamAccess(user.id),
     ]);
 
     const memberCounts: Record<string, number> = {};
@@ -65,7 +64,6 @@ export default function TeamsPage() {
     }
 
     setTeams((teamsRes.data as Team[]) ?? []);
-    setAccess(teamAccess);
     setCounts({ members: memberCounts, projects: projectCounts });
     setLoading(false);
   }, [user, profile]);
@@ -75,7 +73,7 @@ export default function TeamsPage() {
   }, [fetchTeams]);
 
   const createTeam = async () => {
-    if (!user || !globalAdmin) return;
+    if (!user || !canManageTeams) return;
     if (!name.trim()) {
       toast.error('Team name is required');
       return;
@@ -121,10 +119,10 @@ export default function TeamsPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Teams</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {globalAdmin ? `${teams.length} teams` : `${teams.length} teams you belong to`}
+            {canManageTeams ? `${teams.length} teams` : `${teams.length} teams you belong to`}
           </p>
         </div>
-        {globalAdmin && (
+        {canManageTeams && (
           <Button onClick={() => setModalOpen(true)}>
             <Plus className="h-4 w-4 mr-2" />
             New Team
@@ -190,18 +188,17 @@ export default function TeamsPage() {
               description={
                 search
                   ? 'Try a different search term'
-                  : globalAdmin
+                  : canManageTeams
                     ? 'Create a team, then add projects and people to it'
                     : 'A global admin can add you to a team'
               }
-              action={globalAdmin && !search ? <Button onClick={() => setModalOpen(true)}>New Team</Button> : undefined}
+              action={canManageTeams && !search ? <Button onClick={() => setModalOpen(true)}>New Team</Button> : undefined}
             />
           </CardContent>
         </Card>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
           {filtered.map((team, i) => {
-            const role = access?.roles.get(team.id);
             return (
               <Link key={team.id} href={`/app/teams/${team.slug}`} className="block">
                 <Card className={`card-hover h-full animate-fade-in-up stagger-${Math.min(i + 1, 7)}`}>
@@ -210,11 +207,6 @@ export default function TeamsPage() {
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                         <UsersRound className="h-4 w-4" />
                       </div>
-                      {role && (
-                        <Badge variant="outline" className="shrink-0 text-[10px]">
-                          {role === 'owner' ? 'Team Owner' : getRoleLabel(role)}
-                        </Badge>
-                      )}
                     </div>
                     <h3 className="font-semibold text-sm mb-1">{team.name}</h3>
                     {team.description && (

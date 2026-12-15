@@ -84,7 +84,6 @@ import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { DatePicker } from '@/components/shared/date-picker';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
-import { isGlobalAdmin } from '@/lib/access';
 import { sendNotificationEmail } from '@/lib/email-client';
 import { sendPushToUser } from '@/lib/push';
 import {
@@ -97,6 +96,7 @@ import {
 } from '@/lib/constants';
 import { formatDate, formatRelativeTime, cn, userLabel } from '@/lib/utils';
 import { toast } from 'sonner';
+import { usePermissions } from '@/lib/use-permissions';
 import type { Task, Comment, CommentReaction, ActivityLog, Milestone, Profile, Project, ProjectDoc, TaskTestCase, Workstream } from '@/lib/types';
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '🎉', '👀', '🙏'];
@@ -164,8 +164,6 @@ export default function TaskDetailPage() {
   const [workstreamMoveMilestones, setWorkstreamMoveMilestones] = useState<Milestone[]>([]);
   const [workstreamMoveMilestoneId, setWorkstreamMoveMilestoneId] = useState('');
   const [workstreamMoveSaving, setWorkstreamMoveSaving] = useState(false);
-  const [myRole, setMyRole] = useState<string | null>(null);
-  const [teamRole, setTeamRole] = useState<string | null>(null);
   const [activityPage, setActivityPage] = useState(1);
   const [showAllActivity, setShowAllActivity] = useState(false);
   const [assigneeOpen, setAssigneeOpen] = useState(false);
@@ -329,15 +327,16 @@ export default function TaskDetailPage() {
         .order('title', { ascending: true }),
     ]);
 
-    const myMembership = (myMembershipRes.data as { role: string } | null) ?? null;
-    const myTeamMembership = (teamMembershipRes.data as { role: string } | null) ?? null;
-    if (!isGlobalAdmin(profile) && !myMembership && !myTeamMembership) {
+    const { data: taskPermissions } = await platform.permissions.forScope(
+      task.workstream_id
+        ? { scope: 'workstream', id: task.workstream_id }
+        : { scope: 'project', id: task.project_id }
+    );
+    if (!taskPermissions.includes('task.view')) {
       setAccessDenied(true);
       setLoading(false);
       return;
     }
-    setMyRole(myMembership?.role ?? null);
-    setTeamRole(myTeamMembership?.role ?? null);
 
     setSubtasks(
       ((subtasksRes.data as unknown as Task[]) ?? []).filter((row) => !row.deleted_at)
@@ -1566,22 +1565,33 @@ export default function TaskDetailPage() {
     setWorkstreamMoveMilestoneId('');
   };
 
-  const isProjectAdmin = myRole === 'project_admin' || teamRole === 'team_admin' || teamRole === 'owner';
   const taskWorkstream = workstreams.find((stream) => stream.id === task?.workstream_id);
   const taskMilestone = milestones.find((milestone) => milestone.id === task?.milestone_id);
   const taskWorkstreamKind = taskWorkstream?.kind_key;
   const taskStatusOptions = getTaskStatusesForWorkstream(taskWorkstreamKind);
-  const canEdit = isProjectAdmin || isGlobalAdmin(profile) || task?.reporter_id === user?.id;
-  const canDelete = isProjectAdmin || isGlobalAdmin(profile);
+  const { can } = usePermissions(
+    task
+      ? task.workstream_id
+        ? { scope: 'workstream', id: task.workstream_id }
+        : { scope: 'project', id: task.project_id }
+      : null
+  );
+  const isReporter = !!task && task.reporter_id === user?.id;
+  const canEdit = can('task.update') || isReporter;
+  const canEditField = (permission: string) => canEdit && (can(permission) || isReporter);
+  const canDelete = can('task.delete');
+  const canRestore = can('task.restore');
   const approvalStatus = task?.approval_status ?? 'approved';
   const awaitingApproval = !!task?.assignee_id && approvalStatus !== 'approved';
   const canApprove =
     awaitingApproval &&
-    (user?.id === task?.assignee_id || isProjectAdmin || isGlobalAdmin(profile));
+    (user?.id === task?.assignee_id ||
+      can('task.approval.approve') ||
+      can('task.approval.reject'));
   const canRequestApproval =
     !!task?.assignee_id &&
     approvalStatus !== 'pending' &&
-    (user?.id === task?.reporter_id || isProjectAdmin || isGlobalAdmin(profile));
+    (isReporter || can('task.approval.request'));
   const allTestCasesChecked = testCases.length > 0 && testCases.every((tc) => tc.checked);
   const subtaskDoneCount = subtasks.filter((sub) => SUBTASK_DONE_STATUSES.has(sub.status)).length;
   const subtaskProgress = subtasks.length ? Math.round((subtaskDoneCount / subtasks.length) * 100) : 0;
@@ -1618,7 +1628,9 @@ export default function TaskDetailPage() {
     subtaskPage * SUBTASK_PAGE_SIZE
   );
   const canManageTestCase = (tc: TaskTestCase) =>
-    !!user && (tc.created_by === user.id || isGlobalAdmin(profile));
+    !!user &&
+    (can('task.test_case.manage') ||
+      (tc.created_by === user.id && can('task.test_case.update_own')));
   const backHref = task?.version
     ? `/app/projects/${task?.project?.slug ?? task?.project_id}/versions/${task.version.slug}`
     : `/app/projects/${task?.project?.slug ?? task?.project_id}`;
@@ -1802,7 +1814,7 @@ export default function TaskDetailPage() {
             <span className="hidden sm:inline">Delete</span>
           </Button>
         )}
-        {task.deleted_at && profile?.role === 'super_admin' && (
+        {task.deleted_at && canRestore && (
           <Button variant="ghost" size="sm" className="ml-auto px-2 sm:px-3" onClick={restoreTask}>
             <RotateCcw className="h-4 w-4 sm:mr-2" />
             <span className="hidden sm:inline">Restore</span>
@@ -1815,7 +1827,7 @@ export default function TaskDetailPage() {
         <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive animate-fade-in-up">
           <Trash2 className="h-4 w-4 shrink-0" />
           This task is in deleted tasks{task.deleted_at ? ` (deleted ${formatRelativeTime(task.deleted_at)})` : ''}.
-          {profile?.role === 'super_admin' ? ' Use Restore to bring it back.' : ' Only Super Admin can see and restore it.'}
+          {canRestore ? ' Use Restore to bring it back.' : ' Only users with restore permission can see and restore it.'}
         </div>
       )}
 
@@ -2551,7 +2563,7 @@ export default function TaskDetailPage() {
                         variant="outline"
                         size="sm"
                         onClick={() => commentImageInputRef.current?.click()}
-                        disabled={imageUploading}
+                        disabled={imageUploading || !can('task.attachment.upload')}
                       >
                         {imageUploading ? (
                           <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -2564,7 +2576,7 @@ export default function TaskDetailPage() {
                     <Button
                       size="sm"
                       onClick={addComment}
-                      disabled={(!newComment.trim() && commentFiles.length === 0) || commentLoading || imageUploading}
+                      disabled={(!newComment.trim() && commentFiles.length === 0) || commentLoading || imageUploading || !can('task.comment.create')}
                     >
                       {commentLoading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Send className="h-4 w-4 mr-2" />}
                       Send
@@ -2591,7 +2603,7 @@ export default function TaskDetailPage() {
                       </div>
                       <Progress value={subtaskProgress} className="h-1.5" />
                     </div>
-                    <Button size="sm" variant="outline" onClick={openSubtaskDialog}>
+                    <Button size="sm" variant="outline" onClick={openSubtaskDialog} disabled={!can('task.subtask.create')}>
                       <Plus className="h-4 w-4 mr-1.5" />
                       Add subtask
                     </Button>
@@ -2713,7 +2725,7 @@ export default function TaskDetailPage() {
                       }
                     }}
                   />
-                  <Button size="sm" onClick={addTestCase} disabled={!user || !newTestCase.trim()}>
+                  <Button size="sm" onClick={addTestCase} disabled={!user || !newTestCase.trim() || !can('task.test_case.create')}>
                     Add
                   </Button>
                 </div>
@@ -2745,7 +2757,7 @@ export default function TaskDetailPage() {
                           <Checkbox
                             checked={tc.checked}
                             onCheckedChange={() => toggleTestCase(tc)}
-                            disabled={!user}
+                            disabled={!user || !can('task.test_case.check')}
                             className="mt-0.5"
                             aria-label={`Mark "${tc.title}" as checked`}
                           />
@@ -2854,7 +2866,7 @@ export default function TaskDetailPage() {
                 <Select
                   value={task.status}
                   onValueChange={(v) => updateTask({ status: v as Task['status'] })}
-                  disabled={(!canEdit && myRole !== 'developer') || awaitingApproval}
+                  disabled={!can('task.status.update') || awaitingApproval}
                 >
                   <SelectTrigger className="h-9">
                     <SelectValue />
@@ -2960,7 +2972,7 @@ export default function TaskDetailPage() {
                 <Select
                   value={task.priority}
                   onValueChange={(v) => updateTask({ priority: v as Task['priority'] })}
-                  disabled={!canEdit}
+                  disabled={!canEditField('task.priority.update')}
                 >
                   <SelectTrigger className="h-9">
                     <SelectValue />
@@ -2979,7 +2991,7 @@ export default function TaskDetailPage() {
                 <Select
                   value={task.type}
                   onValueChange={(v) => updateTask({ type: v as Task['type'] })}
-                  disabled={!canEdit}
+                  disabled={!canEditField('task.type.update')}
                 >
                   <SelectTrigger className="h-9">
                     <SelectValue />
@@ -3001,7 +3013,7 @@ export default function TaskDetailPage() {
                       variant="outline"
                       role="combobox"
                       aria-expanded={assigneeOpen}
-                      disabled={!canEdit && !myRole}
+                      disabled={!canEditField('task.assignee.update')}
                       className="w-full justify-between font-normal h-9"
                     >
                       {task.assignee
@@ -3073,7 +3085,7 @@ export default function TaskDetailPage() {
                 <Switch
                   checked={task.is_private}
                   onCheckedChange={(value) => updateTask({ is_private: value })}
-                  disabled={!canEdit}
+                  disabled={!canEditField('task.private.update')}
                 />
               </div>
 
@@ -3083,7 +3095,7 @@ export default function TaskDetailPage() {
                 <Select
                   value={task.workstream_id ?? 'none'}
                   onValueChange={changeWorkstream}
-                  disabled={!canEdit && !myRole}
+                  disabled={!canEditField('task.move')}
                 >
                   <SelectTrigger className="h-9">
                     <SelectValue />
@@ -3106,7 +3118,7 @@ export default function TaskDetailPage() {
                 <Select
                   value={task.milestone_id ?? undefined}
                   onValueChange={(v) => updateTask({ milestone_id: v })}
-                  disabled={!canEdit || milestones.length === 0}
+                  disabled={!canEditField('task.move') || milestones.length === 0}
                 >
                   <SelectTrigger className="h-9">
                     <SelectValue placeholder="Select a milestone" />
@@ -3132,7 +3144,7 @@ export default function TaskDetailPage() {
                 <DatePicker
                   value={task.due_date ?? ''}
                   onChange={(v) => updateTask({ due_date: v || null })}
-                  disabled={!canEdit}
+                  disabled={!canEditField('task.due_date.update')}
                   placeholder="No due date"
                   className="h-9"
                 />
@@ -3200,7 +3212,7 @@ export default function TaskDetailPage() {
                         size="icon"
                         className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
                         onClick={() => unlinkDoc(doc)}
-                        disabled={docSaving}
+                        disabled={docSaving || !can('task.doc.unlink')}
                         aria-label={`Unlink ${doc.title}`}
                       >
                         <X className="h-3.5 w-3.5" />

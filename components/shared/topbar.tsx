@@ -10,6 +10,7 @@ import {
   Command,
   User,
   Settings,
+  ShieldCheck,
   LayoutDashboard,
   UsersRound,
   CalendarDays,
@@ -43,6 +44,7 @@ import { toast } from 'sonner';
 import Link from 'next/link';
 import type { Notification } from '@/lib/types';
 import { APP_NAME, APP_LOGO_URL, APP_INITIAL } from '@/lib/app-config';
+import { usePermissions } from '@/lib/use-permissions';
 
 export function Topbar() {
   const { profile, signOut } = useAuth();
@@ -434,12 +436,8 @@ export function Topbar() {
 
 function MobileNav({ onNavigate }: { onNavigate: () => void }) {
   const pathname = usePathname();
-  const { profile, teamAdmin } = useAuth();
-  const isAdmin =
-    profile?.role === 'super_admin' ||
-    profile?.role === 'admin' ||
-    profile?.role === 'project_admin' ||
-    teamAdmin;
+  const { profile } = useAuth();
+  const { can } = usePermissions({ scope: 'platform' });
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
@@ -492,7 +490,8 @@ function MobileNav({ onNavigate }: { onNavigate: () => void }) {
     { href: '/app/calendar', label: 'Calendar', icon: CalendarDays },
     { href: '/app/notifications', label: 'Notifications', icon: Bell },
     { href: '/app/guide', label: 'Guide', icon: BookOpen },
-    ...(isAdmin ? [{ href: '/app/users', label: 'Users', icon: Users }] : []),
+    ...(can('platform.users.view') ? [{ href: '/app/users', label: 'Users', icon: Users }] : []),
+    ...(can('platform.roles.view') ? [{ href: '/app/roles', label: 'Roles & Permissions', icon: ShieldCheck }] : []),
     { href: '/app/profile', label: 'Profile', icon: User },
     { href: '/app/settings', label: 'Settings', icon: Settings },
   ];

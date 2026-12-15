@@ -28,10 +28,10 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { PaginationControls } from '@/components/shared/pagination';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
-import { isGlobalAdmin } from '@/lib/access';
-import { ROLES, getRoleLabel, roleRank } from '@/lib/constants';
+import { ROLES, getRoleLabel } from '@/lib/constants';
 import { formatDate } from '@/lib/utils';
 import { useUrlString } from '@/lib/use-url-state';
+import { usePermissions } from '@/lib/use-permissions';
 import { toast } from 'sonner';
 import Link from 'next/link';
 import type { Profile } from '@/lib/types';
@@ -50,12 +50,14 @@ export default function UsersPage() {
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 10;
 
-  const isSuperAdmin = profile?.role === 'super_admin';
-  const globalAdmin = isGlobalAdmin(profile);
-  const canManageUsers = globalAdmin;
+  const { can } = usePermissions({ scope: 'platform' });
+  const canManageUsers = can('platform.users.view');
+  const canCreateUsers = can('platform.users.create');
+  const canManageRoles = can('platform.roles.manage');
+  const canDisableUsers = can('platform.users.disable');
 
   const fetchUsers = useCallback(async () => {
-    if (!globalAdmin) {
+    if (!canManageUsers) {
       setUsers([]);
       setLoading(false);
       return;
@@ -63,15 +65,13 @@ export default function UsersPage() {
     const { data } = await platform.from('profiles').select('*').order('created_at', { ascending: false });
     setUsers((data as Profile[]) ?? []);
     setLoading(false);
-  }, [globalAdmin]);
+  }, [canManageUsers]);
 
   useEffect(() => {
     fetchUsers();
   }, [fetchUsers]);
 
-  const manageableUsers = isSuperAdmin
-    ? users
-    : users.filter((u) => u.id === user?.id || roleRank(u.role) <= roleRank(profile?.role));
+  const manageableUsers = users;
 
   const filtered = manageableUsers.filter(
     (u) =>
@@ -84,9 +84,7 @@ export default function UsersPage() {
     if (page > totalPages) setPage(1);
   }, [page, totalPages]);
 
-  const availableRoles = ROLES.filter(
-    (r: any) => roleRank(r.value) <= roleRank(profile?.role)
-  );
+  const availableRoles = canManageRoles ? ROLES : ROLES.filter((r) => r.value === 'viewer');
 
   if (!canManageUsers) {
     return (
@@ -160,6 +158,7 @@ export default function UsersPage() {
           <h1 className="text-2xl font-semibold tracking-tight">Users</h1>
           <p className="text-sm text-muted-foreground mt-1">{users.length} total users</p>
         </div>
+        {canCreateUsers && (
         <Dialog open={addOpen} onOpenChange={setAddOpen}>
           <DialogTrigger asChild>
             <Button>
@@ -208,6 +207,7 @@ export default function UsersPage() {
             </form>
           </DialogContent>
         </Dialog>
+        )}
       </div>
 
       <div className="relative max-w-sm animate-fade-in-up stagger-1">
@@ -241,7 +241,7 @@ export default function UsersPage() {
                 <p className="text-xs text-muted-foreground truncate">{u.email}</p>
               </div>
               <div className="flex w-full items-center justify-end gap-2 pl-12 sm:w-auto sm:shrink-0 sm:pl-0">
-                {isSuperAdmin ? (
+                {canManageRoles ? (
                   <Select value={u.role} onValueChange={(v) => updateRole(u.id, v)} disabled={u.id === user?.id}>
                     <SelectTrigger className="h-8 w-32 text-xs sm:w-36">
                       <SelectValue />
@@ -255,7 +255,7 @@ export default function UsersPage() {
                 ) : (
                   <Badge variant="outline" className="text-xs h-8 px-2 flex items-center">{getRoleLabel(u.role)}</Badge>
                 )}
-                {globalAdmin && u.id !== user?.id && (
+                {canDisableUsers && u.id !== user?.id && (
                   <Button
                     variant="ghost"
                     size="sm"

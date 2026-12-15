@@ -29,7 +29,6 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
-import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
 import { sendNotificationEmail } from '@/lib/email-client';
 import { sendPushToUser } from '@/lib/push';
 import { PROJECT_ROLES, getRoleLabel } from '@/lib/constants';
@@ -48,7 +47,7 @@ type AccessRequest = {
 
 export default function ProjectMembersPage() {
   const params = useParams();
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
   const projectSlug = params.slug as string;
 
   const [project, setProject] = useState<Project | null>(null);
@@ -70,7 +69,7 @@ export default function ProjectMembersPage() {
   const [removeMemberLoading, setRemoveMemberLoading] = useState(false);
 
   const fetchMembers = useCallback(async () => {
-    if (!user || !profile) return;
+    if (!user) return;
     setLoading(true);
 
     const { data: projectData } = await platform
@@ -85,24 +84,11 @@ export default function ProjectMembersPage() {
       return;
     }
 
-    const [myMembershipRes, teamAccess] = await Promise.all([
-      platform
-        .from('project_members')
-        .select('role')
-        .eq('project_id', projectRow.id)
-        .eq('user_id', user.id)
-        .maybeSingle(),
-      loadTeamAccess(user.id),
-    ]);
-
-    const myMembership = myMembershipRes.data as { role?: string } | null;
-    const teamRole = projectRow.team_id ? teamAccess.roles.get(projectRow.team_id) : null;
-    const access =
-      isGlobalAdmin(profile) ||
-      !!myMembership ||
-      teamRole === 'team_admin' ||
-      teamRole === 'owner' ||
-      projectRow.owner_id === user.id;
+    const { data: permissions } = await platform.permissions.forScope({
+      scope: 'project',
+      id: projectRow.id,
+    });
+    const access = permissions.includes('project.view');
     setHasAccess(access);
 
     if (!access) {
@@ -121,11 +107,10 @@ export default function ProjectMembersPage() {
     setMembers((membersRes.data as unknown as ProjectMember[]) ?? []);
 
     const manage =
-      isGlobalAdmin(profile) ||
-      myMembership?.role === 'project_admin' ||
-      teamRole === 'team_admin' ||
-      teamRole === 'owner' ||
-      projectRow.owner_id === user.id;
+      permissions.includes('project.members.add') ||
+      permissions.includes('project.members.update_role') ||
+      permissions.includes('project.members.remove') ||
+      permissions.includes('project.access_requests.manage');
     setCanManage(manage);
 
     if (!manage) {
@@ -157,7 +142,7 @@ export default function ProjectMembersPage() {
     setAccessRequests(requestRows.map((row) => ({ ...row, profile: requestProfiles.get(row.user_id) })));
 
     setLoading(false);
-  }, [user, profile, projectSlug]);
+  }, [user, projectSlug]);
 
   useEffect(() => {
     void fetchMembers();

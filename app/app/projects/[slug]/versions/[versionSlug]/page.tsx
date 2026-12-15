@@ -48,6 +48,7 @@ import { DatePicker } from '@/components/shared/date-picker';
 import { StatusBadge, TypeBadge, PriorityBadge } from '@/components/shared/badges';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import { sendPushToUser } from '@/lib/push';
 import { sendNotificationEmail } from '@/lib/email-client';
 import {
@@ -85,6 +86,7 @@ function VersionDetailContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, profile } = useAuth();
+  const { can: canPlatform } = usePermissions({ scope: 'platform' });
   const projectSlug = params.slug as string;
   const versionSlug = params.versionSlug as string;
 
@@ -271,7 +273,7 @@ function VersionDetailContent() {
     setSelectedStatuses(raw === 'all' ? ALL_TASK_STATUSES : statusDefaults ?? ALL_TASK_STATUSES);
   }, [statusDefaults]);
 
-  const isSuperAdmin = profile?.role === 'super_admin';
+  const isSuperAdmin = canPlatform('task.restore');
   const showDeleted = isSuperAdmin && taskView === 'deleted';
   const pool = showDeleted ? tasks.filter((t: any) => t.deleted_at) : tasks.filter((t: any) => !t.deleted_at);
 

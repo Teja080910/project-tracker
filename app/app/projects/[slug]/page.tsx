@@ -44,7 +44,6 @@ import { ProjectTaskList } from '@/components/shared/project-task-list';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
-import { isGlobalAdmin, loadTeamAccess } from '@/lib/access';
 import { sendNotificationEmail } from '@/lib/email-client';
 import { sendPushToUser } from '@/lib/push';
 import {
@@ -59,6 +58,7 @@ import {
 } from '@/lib/constants';
 import { formatDate, userUrlHandle } from '@/lib/utils';
 import { toast } from 'sonner';
+import { usePermissions } from '@/lib/use-permissions';
 import type { Milestone, Project, ProjectDoc, ProjectMember, Task, Team, Workstream } from '@/lib/types';
 
 const WORKSTREAM_KIND_KEYS = ['general', 'development', 'deployment', 'marketing', 'finance', 'operations'];
@@ -77,7 +77,6 @@ export default function ProjectDetailPage() {
   const [taskListVersion, setTaskListVersion] = useState(0);
   const [kindLabel, setKindLabel] = useState('');
   const [teams, setTeams] = useState<Team[]>([]);
-  const [teamRole, setTeamRole] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
@@ -107,12 +106,15 @@ export default function ProjectDetailPage() {
   const [newMilestoneName, setNewMilestoneName] = useState('');
   const [newMilestoneSaving, setNewMilestoneSaving] = useState(false);
 
-  const globalAdmin = isGlobalAdmin(profile);
-  const [myRole, setMyRole] = useState<string | null>(null);
+  const { can: canPlatform } = usePermissions({ scope: 'platform' });
+  const { can } = usePermissions(project ? { scope: 'project', id: project.id } : null);
+  const canManageAllProjects = canPlatform('platform.projects.manage_all');
+  const canManage = can('project.update');
+  const canDeleteProject = can('project.delete');
+  const canCreateTask = can('task.create');
+  const [hasAccess, setHasAccess] = useState(false);
   const [accessRequest, setAccessRequest] = useState<{ status: string } | null>(null);
   const [requestLoading, setRequestLoading] = useState(false);
-  const canManage =
-    globalAdmin || myRole === 'project_admin' || teamRole === 'team_admin' || project?.owner_id === user?.id;
 
   const fetchProject = useCallback(async () => {
     if (!user) return;
@@ -130,7 +132,7 @@ export default function ProjectDetailPage() {
     }
     const pid = projectRow.id;
 
-    const [membersRes, workstreamsRes, milestonesRes, docsRes, teamAccess, teamRes] = await Promise.all([
+    const [membersRes, workstreamsRes, milestonesRes, docsRes, teamRes, permissionRes] = await Promise.all([
       platform
         .from('project_members')
         .select('*, profile:profiles(*)')
@@ -149,10 +151,10 @@ export default function ProjectDetailPage() {
         .eq('project_id', pid)
         .is('archived_at', null)
         .order('title', { ascending: true }),
-      loadTeamAccess(user.id),
-      isGlobalAdmin(profile)
+      canManageAllProjects
         ? platform.from('teams').select('*').order('name', { ascending: true })
         : Promise.resolve({ data: [] as Team[] }),
+      platform.permissions.forScope({ scope: 'project', id: pid }),
     ]);
 
     const visibleStreams = ((workstreamsRes.data as Workstream[]) ?? []).filter((stream) => !stream.archived_at);
@@ -161,21 +163,12 @@ export default function ProjectDetailPage() {
     setProjectDocs((docsRes.data as ProjectDoc[]) ?? []);
     setMembers((membersRes.data as unknown as ProjectMember[]) ?? []);
 
-    const myMembership = (membersRes.data as unknown as ProjectMember[])?.find((m: any) => m.user_id === user.id);
-    setMyRole(myMembership?.role ?? null);
-    const myTeamRole = projectRow.team_id ? teamAccess.roles.get(projectRow.team_id) ?? null : null;
-    setTeamRole(myTeamRole);
-
-    if (isGlobalAdmin(profile)) {
+    if (canManageAllProjects) {
       setTeams((teamRes.data as Team[]) ?? []);
     }
 
-    const hasAccessNow =
-      isGlobalAdmin(profile) ||
-      !!myMembership ||
-      myTeamRole === 'team_admin' ||
-      myTeamRole === 'owner' ||
-      projectRow.owner_id === user.id;
+    const hasAccessNow = (permissionRes.data ?? []).includes('project.view');
+    setHasAccess(hasAccessNow);
 
     if (!hasAccessNow) {
       const { data: requestRow } = await platform
@@ -188,7 +181,7 @@ export default function ProjectDetailPage() {
     }
 
     setLoading(false);
-  }, [user, profile, projectSlug]);
+  }, [user, profile, projectSlug, canManageAllProjects]);
 
   useEffect(() => {
     fetchProject();
@@ -293,7 +286,7 @@ export default function ProjectDetailPage() {
       description: editDescription.trim() || null,
       client_name: editClientName.trim() || null,
     };
-    if (globalAdmin) {
+    if (canManageAllProjects) {
       patch.team_id = editTeamId || null;
       patch.kind_key = editKindKey;
       patch.workflow_template_id = getWorkflowTemplateForKind(editKindKey)?.id ?? null;
@@ -511,18 +504,11 @@ export default function ProjectDetailPage() {
     label: person.full_name ?? person.email,
     urlValue: userUrlHandle(person),
   }));
-  const canCreateTask =
+  const canSubmitTask =
     !!taskTitle.trim() &&
     taskWorkstreamId !== 'none' &&
     taskMilestoneId !== 'none' &&
     taskAssignee !== 'none';
-  const hasAccess =
-    globalAdmin ||
-    myRole !== null ||
-    teamRole === 'team_admin' ||
-    teamRole === 'owner' ||
-    project.owner_id === user?.id;
-
   if (!hasAccess) {
     return (
       <div className="space-y-6">
@@ -633,7 +619,7 @@ export default function ProjectDetailPage() {
                 </div>
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Team</label>
-                  {globalAdmin ? (
+                  {canManageAllProjects ? (
                     <Select value={editTeamId || 'none'} onValueChange={(value) => setEditTeamId(value === 'none' ? '' : value)}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
@@ -649,7 +635,7 @@ export default function ProjectDetailPage() {
                     </p>
                   )}
                 </div>
-                {globalAdmin && (
+                {canManageAllProjects && (
                   <div className="space-y-2">
                     <label className="text-sm font-medium">Project Type</label>
                     <Select value={editKindKey} onValueChange={setEditKindKey}>
@@ -691,7 +677,7 @@ export default function ProjectDetailPage() {
                     Save Changes
                   </Button>
                 </div>
-                {canManage && (
+                {canDeleteProject && (
                   <div className="pt-4 border-t">
                     <Button variant="destructive" size="sm" onClick={() => setDeleteProjectOpen(true)}>
                       <Trash2 className="h-4 w-4 mr-2" />
@@ -767,10 +753,12 @@ export default function ProjectDetailPage() {
           emptyTitle="No tasks yet"
           emptyDescription="Tasks created in this project appear here, including tasks outside workstreams."
           action={
-            <Button size="sm" onClick={openTaskDialog}>
-              <Plus className="h-4 w-4 mr-1.5" />
-              New Task
-            </Button>
+            canCreateTask ? (
+              <Button size="sm" onClick={openTaskDialog}>
+                <Plus className="h-4 w-4 mr-1.5" />
+                New Task
+              </Button>
+            ) : undefined
           }
         />
       </div>
@@ -993,7 +981,7 @@ export default function ProjectDetailPage() {
             <DialogClose asChild>
               <Button variant="outline">Cancel</Button>
             </DialogClose>
-            <Button onClick={createTask} disabled={taskSaving || !canCreateTask}>
+            <Button onClick={createTask} disabled={taskSaving || !canSubmitTask}>
               {taskSaving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Create Task
             </Button>
