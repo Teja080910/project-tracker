@@ -31,6 +31,7 @@ interface MultiSelectProps {
   searchPlaceholder?: string;
   emptyText?: string;
   className?: string;
+  disabled?: boolean;
 }
 
 export function MultiSelect({
@@ -41,11 +42,13 @@ export function MultiSelect({
   searchPlaceholder = 'Search...',
   emptyText = 'No results.',
   className,
+  disabled = false,
 }: MultiSelectProps) {
   const [open, setOpen] = useState(false);
   const selectedSet = new Set(selected);
 
   const toggle = (value: string) => {
+    if (disabled) return;
     if (selectedSet.has(value)) {
       onChange(selected.filter((item) => item !== value));
     } else {
@@ -61,12 +64,13 @@ export function MultiSelect({
         : `${selected.length} selected`;
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={(next) => setOpen(disabled ? false : next)}>
       <PopoverTrigger asChild>
         <Button
           variant="outline"
           role="combobox"
           aria-expanded={open}
+          disabled={disabled}
           className={cn(
             'h-9 justify-between gap-2 rounded-lg px-3 text-xs font-normal transition-all duration-200 hover:border-foreground/20 hover:bg-accent/40',
             selected.length > 0 && 'border-primary/40 bg-primary/5 text-foreground hover:bg-primary/10',
@@ -99,7 +103,7 @@ export function MultiSelect({
               {selected.length > 0 && (
                 <CommandItem
                   value="__clear__"
-                  onSelect={() => onChange([])}
+                  onSelect={() => !disabled && onChange([])}
                   className="mb-0.5 border-b border-border/60 rounded-b-none pb-2"
                 >
                   <span className="mr-2 flex h-4 w-4 shrink-0 items-center justify-center rounded border border-border text-muted-foreground">

@@ -95,6 +95,7 @@ export default function ProjectDetailPage() {
   const [taskType, setTaskType] = useState<Task['type']>('task');
   const [taskPriority, setTaskPriority] = useState<Task['priority']>('medium');
   const [taskAssignee, setTaskAssignee] = useState('none');
+  const [taskCcIds, setTaskCcIds] = useState<string[]>([]);
   const [taskDueDate, setTaskDueDate] = useState('');
   const [taskDocIds, setTaskDocIds] = useState<string[]>([]);
   const [taskSaving, setTaskSaving] = useState(false);
@@ -312,6 +313,7 @@ export default function ProjectDetailPage() {
     setTaskType('task');
     setTaskPriority('medium');
     setTaskAssignee('none');
+    setTaskCcIds([]);
     setTaskDueDate('');
     setTaskDocIds([]);
     setNewWorkstreamOpen(false);
@@ -343,7 +345,7 @@ export default function ProjectDetailPage() {
       return;
     }
     if (taskAssignee === 'none') {
-      toast.error('Assignee is required');
+      toast.error('Owner is required');
       return;
     }
     setTaskSaving(true);
@@ -378,6 +380,45 @@ export default function ProjectDetailPage() {
       );
       if (results.some((result) => result.error)) {
         toast.error('Task created, but some documents could not be linked');
+      }
+    }
+    if (taskCcIds.length) {
+      const results = await Promise.all(
+        taskCcIds.map((userId) =>
+          platform.from('task_cc').insert({ task_id: created.id, user_id: userId })
+        )
+      );
+      if (results.some((result) => result.error)) {
+        toast.error('Task created, but some CC recipients could not be added');
+      }
+      try {
+        const projectSuffix = project.name ? ` · ${project.name}` : '';
+        for (const userId of taskCcIds) {
+          if (userId === user.id) continue;
+          const person = taskAssignees.find((entry) => entry.id === userId);
+          const title = `Added as CC: #${created.number}${projectSuffix}`;
+          await platform.from('notifications').insert({
+            user_id: userId,
+            actor_id: user.id,
+            project_id: project.id,
+            type: 'cc_added',
+            title,
+            body: created.title,
+            link: `/app/tasks/${created.number}`,
+            priority: created.priority,
+          });
+          if (person) {
+            sendNotificationEmail(
+              person.email,
+              title,
+              created.title,
+              `${window.location.origin}/app/tasks/${created.number}`
+            );
+          }
+          sendPushToUser(userId, title, created.title, `/app/tasks/${created.number}`);
+        }
+      } catch {
+        // Task and CC list are saved; notifications are best-effort.
       }
     }
     setTaskSaving(false);
@@ -946,7 +987,7 @@ export default function ProjectDetailPage() {
                 </Select>
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium">Assignee *</label>
+                <label className="text-sm font-medium">Owner *</label>
                 <Select value={taskAssignee} onValueChange={setTaskAssignee}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -963,6 +1004,21 @@ export default function ProjectDetailPage() {
                 <label className="text-sm font-medium">Due date</label>
                 <DatePicker value={taskDueDate} onChange={setTaskDueDate} placeholder="No due date" />
               </div>
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium">CC</label>
+              <MultiSelect
+                options={taskAssignees.map((person) => ({
+                  value: person.id,
+                  label: person.full_name ?? person.email,
+                }))}
+                selected={taskCcIds}
+                onChange={setTaskCcIds}
+                placeholder="Add teammates to CC..."
+                searchPlaceholder="Search members..."
+                emptyText="No members found."
+                className="w-full"
+              />
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">Linked Docs</label>

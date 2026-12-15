@@ -43,6 +43,7 @@ import {
 import { BackButton } from '@/components/shared/back-button';
 import { UserAvatar } from '@/components/shared/user-avatar';
 import { EmptyState } from '@/components/shared/empty-state';
+import { MultiSelect } from '@/components/shared/multi-select';
 import { PaginationControls } from '@/components/shared/pagination';
 import { DatePicker } from '@/components/shared/date-picker';
 import { StatusBadge, TypeBadge, PriorityBadge } from '@/components/shared/badges';
@@ -181,6 +182,7 @@ function VersionDetailContent() {
   const [taskType, setTaskType] = useState('task');
   const [taskPriority, setTaskPriority] = useState('medium');
   const [taskAssigneeId, setTaskAssigneeId] = useState('none');
+  const [taskCcIds, setTaskCcIds] = useState<string[]>([]);
   const [taskAssigneeOpen, setTaskAssigneeOpen] = useState(false);
   const [taskDueDate, setTaskDueDate] = useState('');
   const [taskCreating, setTaskCreating] = useState(false);
@@ -683,6 +685,45 @@ function VersionDetailContent() {
         );
       }
 
+      if (taskCcIds.length) {
+        const ccResults = await Promise.all(
+          taskCcIds.map((userId) =>
+            platform.from('task_cc').insert({ task_id: data.id, user_id: userId })
+          )
+        );
+        if (ccResults.some((result) => result.error)) {
+          toast.error('Task created, but some CC recipients could not be added');
+        }
+        try {
+          for (const userId of taskCcIds) {
+            if (userId === user.id) continue;
+            const person = members.find((member) => member.id === userId);
+            const title = `Added as CC: #${data.number} · ${project.name}`;
+            await platform.from('notifications').insert({
+              user_id: userId,
+              actor_id: user.id,
+              project_id: project.id,
+              type: 'cc_added',
+              title,
+              body: taskTitle.trim(),
+              link: `/app/tasks/${data.number}`,
+              priority: taskPriority,
+            });
+            if (person) {
+              sendNotificationEmail(
+                person.email,
+                title,
+                taskTitle.trim(),
+                `${window.location.origin}/app/tasks/${data.number}`
+              );
+            }
+            sendPushToUser(userId, title, taskTitle.trim(), `/app/tasks/${data.number}`);
+          }
+        } catch {
+          // Task and CC list are saved; notifications are best-effort.
+        }
+      }
+
       setTaskModalOpen(false);
       setTaskTitle('');
       setTaskComment('');
@@ -692,6 +733,7 @@ function VersionDetailContent() {
       setTaskType('task');
       setTaskPriority('medium');
       setTaskAssigneeId('none');
+      setTaskCcIds([]);
       setTaskDueDate('');
       await fetchData();
       toast.success('Task created');
@@ -925,7 +967,7 @@ function VersionDetailContent() {
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <label className="text-sm font-medium">Assignee</label>
+                <label className="text-sm font-medium">Owner</label>
                 <Popover open={taskAssigneeOpen} onOpenChange={setTaskAssigneeOpen}>
                   <PopoverTrigger asChild>
                     <Button
@@ -1000,6 +1042,21 @@ function VersionDetailContent() {
                   placeholder="No due date"
                 />
               </div>
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium">CC</label>
+              <MultiSelect
+                options={members.map((member) => ({
+                  value: member.id,
+                  label: userLabel(member),
+                }))}
+                selected={taskCcIds}
+                onChange={setTaskCcIds}
+                placeholder="Add teammates to CC..."
+                searchPlaceholder="Search members..."
+                emptyText="No members found."
+                className="w-full"
+              />
             </div>
           </div>
           <DialogFooter>
@@ -1235,10 +1292,10 @@ function VersionDetailContent() {
           }}
         >
           <SelectTrigger className="h-9 w-full sm:w-40">
-            <SelectValue placeholder="Assignee" />
+            <SelectValue placeholder="Owner" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Assignees</SelectItem>
+            <SelectItem value="all">All Owners</SelectItem>
             <SelectItem value="unassigned">Unassigned</SelectItem>
             {assignees.map((m: any) => (
               <SelectItem key={m.id} value={m.email}>{userLabel(m)}</SelectItem>

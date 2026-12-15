@@ -32,6 +32,7 @@ const TYPE_META: Record<string, { icon: typeof Bell; color: string }> = {
   mention: { icon: MessageSquare, color: 'text-blue-500 bg-blue-500/10' },
   comment_added: { icon: MessageSquare, color: 'text-blue-500 bg-blue-500/10' },
   task_assigned: { icon: Tag, color: 'text-amber-500 bg-amber-500/10' },
+  cc_added: { icon: UserPlus, color: 'text-cyan-500 bg-cyan-500/10' },
   status_changed: { icon: AlertCircle, color: 'text-green-500 bg-green-500/10' },
   member_added: { icon: UserPlus, color: 'text-emerald-500 bg-emerald-500/10' },
 };
@@ -226,7 +227,7 @@ function NotificationsContent() {
   const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const priorityOptions = ['all', 'low', 'medium', 'high', 'critical'];
-  const typeOptions = ['all', 'mention', 'comment_added', 'task_assigned', 'status_changed', 'member_added', 'welcome'];
+  const typeOptions = ['all', 'mention', 'comment_added', 'task_assigned', 'cc_added', 'status_changed', 'member_added', 'welcome'];
 
   return (
     <div className="space-y-6">

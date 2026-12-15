@@ -111,6 +111,7 @@ export default function MilestoneDetailPage() {
   const [taskType, setTaskType] = useState<Task['type']>('task');
   const [taskPriority, setTaskPriority] = useState<Task['priority']>('medium');
   const [taskAssignee, setTaskAssignee] = useState('none');
+  const [taskCcIds, setTaskCcIds] = useState<string[]>([]);
   const [taskDueDate, setTaskDueDate] = useState('');
   const [taskSaving, setTaskSaving] = useState(false);
 
@@ -297,29 +298,65 @@ export default function MilestoneDetailPage() {
   const createTask = async () => {
     if (!project || !workstream || !milestone || !user || !taskTitle.trim()) return;
     setTaskSaving(true);
-    const { error } = await platform.from('tasks').insert({
-      project_id: project.id,
-      workstream_id: workstream.id,
-      milestone_id: milestone.id,
-      version_id: null,
-      title: taskTitle.trim(),
-      type: taskType,
-      status: 'open',
-      priority: taskPriority,
-      assignee_id: taskAssignee === 'none' ? null : taskAssignee,
-      reporter_id: user.id,
-      due_date: taskDueDate || null,
-    });
-    setTaskSaving(false);
-    if (error) {
-      toast.error(error.message);
+    const { data: createdData, error } = await platform
+      .from('tasks')
+      .insert({
+        project_id: project.id,
+        workstream_id: workstream.id,
+        milestone_id: milestone.id,
+        version_id: null,
+        title: taskTitle.trim(),
+        type: taskType,
+        status: 'open',
+        priority: taskPriority,
+        assignee_id: taskAssignee === 'none' ? null : taskAssignee,
+        reporter_id: user.id,
+        due_date: taskDueDate || null,
+      })
+      .select()
+      .single();
+    if (error || !createdData) {
+      setTaskSaving(false);
+      toast.error(error?.message ?? 'Could not create task');
       return;
     }
+    const created = createdData as unknown as Task;
+    if (taskCcIds.length) {
+      const ccResults = await Promise.all(
+        taskCcIds.map((userId) =>
+          platform.from('task_cc').insert({ task_id: created.id, user_id: userId })
+        )
+      );
+      if (ccResults.some((result) => result.error)) {
+        toast.error('Task created, but some CC recipients could not be added');
+      }
+      try {
+        const projectSuffix = project.name ? ` · ${project.name}` : '';
+        for (const userId of taskCcIds) {
+          if (userId === user.id) continue;
+          const title = `Added as CC: #${created.number}${projectSuffix}`;
+          await platform.from('notifications').insert({
+            user_id: userId,
+            actor_id: user.id,
+            project_id: project.id,
+            type: 'cc_added',
+            title,
+            body: created.title,
+            link: `/app/tasks/${created.number}`,
+            priority: created.priority,
+          });
+        }
+      } catch {
+        // Task and CC list are saved; notifications are best-effort.
+      }
+    }
+    setTaskSaving(false);
     setTaskDialogOpen(false);
     setTaskTitle('');
     setTaskType('task');
     setTaskPriority('medium');
     setTaskAssignee('none');
+    setTaskCcIds([]);
     setTaskDueDate('');
     await fetchData();
     toast.success('Task created');
@@ -507,7 +544,7 @@ export default function MilestoneDetailPage() {
               }))}
               selected={assigneeFilters}
               onChange={setAssigneeFilters}
-              placeholder="Anyone"
+              placeholder="Any owner"
               searchPlaceholder="Search people..."
               className="w-full sm:w-40"
             />
@@ -679,7 +716,7 @@ export default function MilestoneDetailPage() {
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Assignee</Label>
+                <Label>Owner</Label>
                 <Select value={taskAssignee} onValueChange={setTaskAssignee}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -694,6 +731,21 @@ export default function MilestoneDetailPage() {
                 <Label>Due date</Label>
                 <DatePicker value={taskDueDate} onChange={setTaskDueDate} placeholder="No due date" />
               </div>
+            </div>
+            <div className="space-y-2">
+              <Label>CC</Label>
+              <MultiSelect
+                options={members.map((person) => ({
+                  value: person.id,
+                  label: userLabel(person),
+                }))}
+                selected={taskCcIds}
+                onChange={setTaskCcIds}
+                placeholder="Add teammates to CC..."
+                searchPlaceholder="Search members..."
+                emptyText="No members found."
+                className="w-full"
+              />
             </div>
           </div>
           <DialogFooter>

@@ -329,10 +329,10 @@ export function TrackerGuide() {
               'Open Teams and pick a team (or ask an admin to add you).',
               'Open a project card, or request access if you see the lock panel.',
               'Open a workstream such as Development or QA & Testing, then open or create a milestone.',
-              'Add tasks inside the milestone, then assign an owner — the assignee approves before work starts.',
+              'Add tasks inside the milestone, then assign an owner (and CC teammates to keep them informed).',
               'Moving a task to another workstream requires a milestone; status resets to Open.',
               'Break work into subtasks, discuss in task chat, and use filters or search to narrow the list.',
-              'Follow the flow: Open → In Progress → Development Completed → Testing → Testing Completed → Released. Tick all test cases before Testing Completed; Cancelled is allowed anytime.',
+              'Follow the flow: Open → In Progress → Development Completed → Testing → Testing Completed → Released. Use Paused anytime and resume to an active status. Tick all test cases before Testing Completed; Cancelled is allowed anytime.',
             ].map((text, index) => (
               <li key={text} className="flex items-start gap-2.5">
                 <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary">

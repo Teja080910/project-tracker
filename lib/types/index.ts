@@ -3,7 +3,7 @@ export type TeamRole = 'team_admin' | 'developer' | 'devops' | 'tester' | 'marke
 export type ProjectStatus = 'active' | 'completed' | 'archived';
 export type VersionStatus = 'active' | 'released' | 'archived';
 export type TaskType = 'task' | 'bug' | 'story' | 'issue';
-export type TaskStatus = 'open' | 'in_progress' | 'testing' | 'test_release' | 'released' | 'completed' | 'cancelled';
+export type TaskStatus = 'open' | 'in_progress' | 'paused' | 'testing' | 'test_release' | 'released' | 'completed' | 'cancelled';
 export type TaskPriority = 'low' | 'medium' | 'high' | 'critical';
 
 /** v2 configuration entities. All keys mirror the platform API DB columns. */
@@ -290,6 +290,7 @@ export interface Task {
   milestone?: Milestone | null;
   assignee?: Profile | null;
   reporter?: Profile;
+  cc?: Profile[];
   tags?: Tag[];
 }
 

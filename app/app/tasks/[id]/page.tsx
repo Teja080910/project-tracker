@@ -72,6 +72,7 @@ import {
   Reply,
   Plus,
   FileText,
+  Lock,
 } from 'lucide-react';
 import { BackButton } from '@/components/shared/back-button';
 import { UserAvatar } from '@/components/shared/user-avatar';
@@ -93,6 +94,7 @@ import {
   canTransitionStatus,
   getTaskStatusLabelForWorkstream,
   getTaskStatusesForWorkstream,
+  isTaskCommentLocked,
 } from '@/lib/constants';
 import { formatDate, formatRelativeTime, cn, userLabel } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -104,6 +106,7 @@ const REACTION_LONG_PRESS_MS = 450;
 const LONG_PRESS_MOVE_TOLERANCE = 10;
 const SUBTASK_PAGE_SIZE = 10;
 const SUBTASK_DONE_STATUSES = new Set(['released']);
+const COMMENT_LOCKED_MESSAGE = 'Comments are locked because this task is closed';
 
 export default function TaskDetailPage() {
   const params = useParams();
@@ -167,6 +170,8 @@ export default function TaskDetailPage() {
   const [activityPage, setActivityPage] = useState(1);
   const [showAllActivity, setShowAllActivity] = useState(false);
   const [assigneeOpen, setAssigneeOpen] = useState(false);
+  const [taskCc, setTaskCc] = useState<Profile[]>([]);
+  const [ccSaving, setCcSaving] = useState(false);
   const [subtasks, setSubtasks] = useState<Task[]>([]);
   const [parentTask, setParentTask] = useState<Pick<Task, 'id' | 'number' | 'title'> | null>(null);
   const [testCases, setTestCases] = useState<TaskTestCase[]>([]);
@@ -185,6 +190,7 @@ export default function TaskDetailPage() {
   const [subtaskType, setSubtaskType] = useState<Task['type']>('task');
   const [subtaskPriority, setSubtaskPriority] = useState<Task['priority']>('medium');
   const [subtaskAssignee, setSubtaskAssignee] = useState('none');
+  const [subtaskCcIds, setSubtaskCcIds] = useState<string[]>([]);
   const [subtaskDueDate, setSubtaskDueDate] = useState('');
   const [subtaskCreating, setSubtaskCreating] = useState(false);
   const [subtaskFormOpen, setSubtaskFormOpen] = useState(false);
@@ -206,6 +212,19 @@ export default function TaskDetailPage() {
   const markedReadRef = useRef<string | null>(null);
   const tabParamRef = useRef(tabParam);
   tabParamRef.current = tabParam;
+  const commentsLocked = !!task && isTaskCommentLocked(task);
+
+  // A task can close while the page is open; drop any active chat drafts/actions.
+  useEffect(() => {
+    if (!commentsLocked) return;
+    setReplyTo(null);
+    setEditingCommentId(null);
+    setEditingCommentText('');
+    setReactionPickerFor(null);
+    setReactionDetailsFor(null);
+    setDeleteCommentId(null);
+    setNewComment('');
+  }, [commentsLocked]);
 
   // Keep the comment list scrolled to the latest message (scrolls only the list, never the page)
   useEffect(() => {
@@ -261,7 +280,7 @@ export default function TaskDetailPage() {
         .eq('read', false);
     }
 
-    const [commentsRes, activityRes, membersRes, milestonesRes, workstreamsRes, ownerRes, myMembershipRes, teamMembershipRes, teamMembersRes, subtasksRes, parentTaskRes, testCasesRes, taskDocsRes, projectDocsRes] = await Promise.all([
+    const [commentsRes, activityRes, membersRes, milestonesRes, workstreamsRes, ownerRes, myMembershipRes, teamMembershipRes, teamMembersRes, subtasksRes, parentTaskRes, testCasesRes, taskDocsRes, projectDocsRes, taskCcRes] = await Promise.all([
       platform
         .from('comments')
         .select('*, profile:profiles(*)')
@@ -325,6 +344,11 @@ export default function TaskDetailPage() {
         .eq('project_id', task.project_id)
         .is('archived_at', null)
         .order('title', { ascending: true }),
+      platform
+        .from('task_cc')
+        .select('*, profile:profiles!user_id(*)')
+        .eq('task_id', resolvedTaskId)
+        .order('created_at', { ascending: true }),
     ]);
 
     const { data: taskPermissions } = await platform.permissions.forScope(
@@ -343,6 +367,11 @@ export default function TaskDetailPage() {
     );
     setParentTask((parentTaskRes.data as Pick<Task, 'id' | 'number' | 'title'> | null) ?? null);
     setTestCases((testCasesRes.data as unknown as TaskTestCase[]) ?? []);
+    setTaskCc(
+      ((taskCcRes.data as unknown as Array<{ profile?: Profile | null }>) ?? [])
+        .map((row) => row.profile)
+        .filter((person): person is Profile => !!person)
+    );
     const docs = (projectDocsRes.data as ProjectDoc[]) ?? [];
     setProjectDocs(docs);
     const docsById = new Map(docs.map((doc) => [doc.id, doc]));
@@ -685,6 +714,10 @@ export default function TaskDetailPage() {
 
   const toggleReaction = async (commentId: string, emoji: string) => {
     if (!user) return;
+    if (commentsLocked) {
+      toast.error(COMMENT_LOCKED_MESSAGE);
+      return;
+    }
     setReactionPickerFor(null);
     const existing = reactions.find(
       (r) => r.comment_id === commentId && r.user_id === user.id && r.emoji === emoji
@@ -754,6 +787,12 @@ export default function TaskDetailPage() {
       reactionLongPressTriggered.current = false;
       return;
     }
+    if (commentsLocked) {
+      setReactionDetailsFor((current) =>
+        current?.commentId === commentId && current.emoji === emoji ? null : { commentId, emoji }
+      );
+      return;
+    }
     if (reactionDetailsFor?.commentId === commentId && reactionDetailsFor.emoji === emoji) {
       setReactionDetailsFor(null);
       return;
@@ -807,6 +846,10 @@ export default function TaskDetailPage() {
   const hasReplies = (comment: Comment) => comments.some((c) => c.parent_id === comment.id);
 
   const requestDeleteComment = (comment: Comment) => {
+    if (commentsLocked) {
+      toast.error(COMMENT_LOCKED_MESSAGE);
+      return;
+    }
     if (hasReplies(comment)) {
       toast.error('Delete the replies in this thread first');
       return;
@@ -816,6 +859,11 @@ export default function TaskDetailPage() {
 
   const deleteComment = async () => {
     if (!deleteCommentId || !user) return;
+    if (commentsLocked) {
+      toast.error(COMMENT_LOCKED_MESSAGE);
+      setDeleteCommentId(null);
+      return;
+    }
     setCommentDeleteLoading(true);
     const { error } = await platform
       .from('comments')
@@ -834,6 +882,10 @@ export default function TaskDetailPage() {
   };
 
   const startReply = (comment: Comment) => {
+    if (commentsLocked) {
+      toast.error(COMMENT_LOCKED_MESSAGE);
+      return;
+    }
     setReplyTo(comment);
     requestAnimationFrame(() => {
       commentTextareaRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -851,6 +903,10 @@ export default function TaskDetailPage() {
   };
 
   const addComment = async () => {
+    if (commentsLocked) {
+      toast.error(COMMENT_LOCKED_MESSAGE);
+      return;
+    }
     const files = commentFiles.map((attachment) => attachment.file);
     if ((!newComment.trim() && files.length === 0) || !user || !task) return;
     setCommentLoading(true);
@@ -1009,6 +1065,35 @@ export default function TaskDetailPage() {
         );
       }
 
+      // Notify CCed teammates (skip anyone already notified above).
+      const ccNotified = new Set<string>([
+        user.id,
+        ...mentioned.map((m: any) => m.id as string),
+        ...(parentAuthorId ? [parentAuthorId] : []),
+        ...(task.assignee_id ? [task.assignee_id] : []),
+      ]);
+      for (const person of taskCc) {
+        if (ccNotified.has(person.id)) continue;
+        ccNotified.add(person.id);
+        const title = `New comment on #${task.number}${projectSuffix}`;
+        const body = commentText.slice(0, 100) || attachmentLabel;
+        const { error: notifErr } = await platform.from('notifications').insert({
+          ...notifBase,
+          user_id: person.id,
+          type: 'comment_added',
+          title,
+          body,
+        });
+        if (notifErr) throw notifErr;
+        sendNotificationEmail(
+          person.email,
+          title,
+          commentText.slice(0, 200) || attachmentLabel,
+          `${window.location.origin}${notifBase.link}`
+        );
+        sendPushToUser(person.id, title, body, notifBase.link);
+      }
+
       setNewComment('');
       setReplyTo(null);
       clearCommentFiles();
@@ -1021,6 +1106,12 @@ export default function TaskDetailPage() {
 
   const saveCommentEdit = async () => {
     if (!editingCommentId || !user) return;
+    if (commentsLocked) {
+      toast.error(COMMENT_LOCKED_MESSAGE);
+      setEditingCommentId(null);
+      setEditingCommentText('');
+      return;
+    }
     if (!editingCommentText.trim()) {
       toast.error('Comment cannot be empty');
       return;
@@ -1085,7 +1176,7 @@ export default function TaskDetailPage() {
       !canTransitionStatus(task.status, updates.status)
     ) {
       toast.error(
-        'Follow the flow: Open → In Progress → Development Completed → Testing → Testing Completed → Released. Cancelled is allowed anytime.'
+        'Follow the flow: Open → In Progress → Development Completed → Testing → Testing Completed → Released. Paused can be used anytime and resumed to an active status; Cancelled is allowed anytime.'
       );
       return;
     }
@@ -1197,6 +1288,31 @@ export default function TaskDetailPage() {
             `/app/tasks/${task.number}`
           );
         }
+        const statusNotified = new Set<string>([user.id, task.assignee_id ?? '']);
+        for (const person of taskCc) {
+          if (statusNotified.has(person.id)) continue;
+          statusNotified.add(person.id);
+          const title = `Status changed on #${task.number}${projectSuffix}`;
+          const body = `${task.status.replace('_', ' ')} → ${updates.status.replace('_', ' ')}`;
+          const { error: notifErr } = await platform.from('notifications').insert({
+            user_id: person.id,
+            actor_id: user.id,
+            project_id: task.project_id,
+            type: 'status_changed',
+            title,
+            body,
+            link: `/app/tasks/${task.number}`,
+            priority: task.priority,
+          });
+          if (notifErr) throw notifErr;
+          sendNotificationEmail(
+            person.email,
+            title,
+            body,
+            `${window.location.origin}/app/tasks/${task.number}`
+          );
+          sendPushToUser(person.id, title, body, `/app/tasks/${task.number}`);
+        }
       }
       if (updates.assignee_id !== undefined && updates.assignee_id !== task.assignee_id) {
         const newAssigneeId = updates.assignee_id;
@@ -1244,6 +1360,65 @@ export default function TaskDetailPage() {
     }
   };
 
+  const saveTaskCc = async (nextIds: string[]) => {
+    if (!task || !user || ccSaving) return;
+    const currentIds = taskCc.map((person) => person.id);
+    const added = nextIds.filter((id) => !currentIds.includes(id));
+    const removed = currentIds.filter((id) => !nextIds.includes(id));
+    if (!added.length && !removed.length) return;
+    setCcSaving(true);
+    try {
+      const results = await Promise.all([
+        ...added.map((userId) =>
+          platform.from('task_cc').insert({ task_id: task.id, user_id: userId })
+        ),
+        ...removed.map((userId) =>
+          platform.from('task_cc').delete().eq('task_id', task.id).eq('user_id', userId)
+        ),
+      ]);
+      const failed = results.find((result) => result.error);
+      if (failed?.error) throw new Error(failed.error.message);
+      await fetchTask();
+      toast.success('CC updated');
+
+      // Best-effort notification for newly CCed teammates.
+      try {
+        const projectSuffix = task.project?.name ? ` · ${task.project.name}` : '';
+        for (const userId of added) {
+          if (userId === user.id) continue;
+          const person = members.find((member) => member.id === userId);
+          const title = `Added as CC: #${task.number}${projectSuffix}`;
+          await platform.from('notifications').insert({
+            user_id: userId,
+            actor_id: user.id,
+            project_id: task.project_id,
+            type: 'cc_added',
+            title,
+            body: task.title,
+            link: `/app/tasks/${task.number}`,
+            priority: task.priority,
+          });
+          if (person) {
+            sendNotificationEmail(
+              person.email,
+              title,
+              task.title,
+              `${window.location.origin}/app/tasks/${task.number}`
+            );
+          }
+          sendPushToUser(userId, title, task.title, `/app/tasks/${task.number}`);
+        }
+      } catch {
+        // CC list is saved; notifications are best-effort.
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update CC');
+      await fetchTask();
+    } finally {
+      setCcSaving(false);
+    }
+  };
+
   const applySubtaskFiles = (files: File[]) => {
     const next = files.map((file) => ({ file, url: URL.createObjectURL(file) }));
     setSubtaskFiles((current) => [...current, ...next]);
@@ -1276,6 +1451,7 @@ export default function TaskDetailPage() {
     setSubtaskType('task');
     setSubtaskPriority(task?.priority ?? 'medium');
     setSubtaskAssignee('none');
+    setSubtaskCcIds([]);
     setSubtaskDueDate('');
     setSubtaskFormOpen(true);
   };
@@ -1307,6 +1483,14 @@ export default function TaskDetailPage() {
       return;
     }
     const created = createdData as unknown as Task;
+
+    if (subtaskCcIds.length) {
+      await Promise.all(
+        subtaskCcIds.map((userId) =>
+          platform.from('task_cc').insert({ task_id: created.id, user_id: userId })
+        )
+      );
+    }
 
     try {
       const commentText = subtaskComment.trim();
@@ -1358,6 +1542,7 @@ export default function TaskDetailPage() {
     setSubtaskFormOpen(false);
     setSubtaskTitle('');
     setSubtaskComment('');
+    setSubtaskCcIds([]);
     clearSubtaskFiles();
     setSubtaskCreating(false);
     await fetchTask();
@@ -1899,13 +2084,17 @@ export default function TaskDetailPage() {
               {/* Comment list — chat style (top) */}
               {comments.length === 0 ? (
                 <div className="py-10 flex-1 min-h-0">
-                  <EmptyState icon={MessageSquare} title="No comments yet" description="Start the conversation" />
+                  <EmptyState
+                    icon={MessageSquare}
+                    title="No comments yet"
+                    description={commentsLocked ? 'Comments are locked for this closed task' : 'Start the conversation'}
+                  />
                 </div>
               ) : (
                 <div ref={commentsListRef} className="flex-1 overflow-y-auto px-5 pt-4 pb-2 space-y-4 min-h-0">
                   {commentGroups.map(({ comment, attachments: commentAttachments }) => {
                     const isMine = comment.user_id === user?.id;
-                    const isEditingThis = editingCommentId === comment.id;
+                    const isEditingThis = !commentsLocked && editingCommentId === comment.id;
                     const groupedReactions = reactions
                       .filter((r: any) => r.comment_id === comment.id)
                       .reduce<Record<string, { count: number; mine: boolean; reactors: CommentReaction[] }>>((acc, r) => {
@@ -2168,6 +2357,7 @@ export default function TaskDetailPage() {
                                   </PopoverContent>
                                 </Popover>
                               ))}
+                              {!commentsLocked && (
                               <Popover
                                 open={reactionPickerFor === comment.id}
                                 onOpenChange={(open) => setReactionPickerFor(open ? comment.id : null)}
@@ -2196,6 +2386,7 @@ export default function TaskDetailPage() {
                                   </div>
                                 </PopoverContent>
                               </Popover>
+                              )}
                             </div>
                           )}
                           <div className={`flex items-center gap-2 mt-1 px-1 text-[11px] text-muted-foreground ${isMine ? 'flex-row-reverse' : ''}`}>
@@ -2212,7 +2403,7 @@ export default function TaskDetailPage() {
                                 {copiedCommentId === comment.id ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                               </button>
                             )}
-                            {!isEditingThis && (
+                            {!isEditingThis && !commentsLocked && (
                               <button
                                 onClick={() => startReply(comment)}
                                 className="text-muted-foreground/60 hover:text-foreground transition-colors"
@@ -2221,7 +2412,7 @@ export default function TaskDetailPage() {
                                 <Reply className="h-3 w-3" />
                               </button>
                             )}
-                            {isMine && !isEditingThis && (
+                            {isMine && !isEditingThis && !commentsLocked && (
                               <button
                                 onClick={() => {
                                   setEditingCommentId(comment.id);
@@ -2233,7 +2424,7 @@ export default function TaskDetailPage() {
                                 <Pencil className="h-3 w-3" />
                               </button>
                             )}
-                            {isMine && !isEditingThis && (
+                            {isMine && !isEditingThis && !commentsLocked && (
                               <button
                                 onClick={() => requestDeleteComment(comment)}
                                 className="text-muted-foreground/60 hover:text-destructive transition-colors"
@@ -2282,7 +2473,7 @@ export default function TaskDetailPage() {
                                                 </span>
                                               </p>
                                             )}
-                                            {editingCommentId === reply.id ? (
+                                            {!commentsLocked && editingCommentId === reply.id ? (
                                               <div className="w-full space-y-2">
                                                 <div className="relative">
                                                   <Textarea
@@ -2401,6 +2592,7 @@ export default function TaskDetailPage() {
                                               >
                                                 {copiedCommentId === reply.id ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                                               </button>
+                                              {!commentsLocked && (
                                               <button
                                                 onClick={() => startReply(reply)}
                                                 className="text-muted-foreground/60 transition-colors hover:text-foreground"
@@ -2408,7 +2600,8 @@ export default function TaskDetailPage() {
                                               >
                                                 <Reply className="h-3 w-3" />
                                               </button>
-                                              {replyIsMine && editingCommentId !== reply.id && (
+                                              )}
+                                              {!commentsLocked && replyIsMine && editingCommentId !== reply.id && (
                                                 <button
                                                   onClick={() => {
                                                     setEditingCommentId(reply.id);
@@ -2420,7 +2613,7 @@ export default function TaskDetailPage() {
                                                   <Pencil className="h-3 w-3" />
                                                 </button>
                                               )}
-                                              {replyIsMine && editingCommentId !== reply.id && (
+                                              {!commentsLocked && replyIsMine && editingCommentId !== reply.id && (
                                                 <button
                                                   onClick={() => requestDeleteComment(reply)}
                                                   className="text-muted-foreground/60 transition-colors hover:text-destructive"
@@ -2447,6 +2640,17 @@ export default function TaskDetailPage() {
               )}
 
               {/* New comment (bottom) */}
+              {commentsLocked ? (
+                <div className="flex items-center gap-2.5 border-t border-border/60 bg-secondary/20 px-4 py-4 text-sm text-muted-foreground shrink-0">
+                  <Lock className="h-4 w-4 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="font-medium text-foreground">Comments are locked</p>
+                    <p className="text-xs text-muted-foreground">
+                      This task is {task.status === 'cancelled' ? 'cancelled' : 'closed'}. Reopen it to allow new messages.
+                    </p>
+                  </div>
+                </div>
+              ) : (
               <div className="flex gap-3 border-t border-border/60 p-4 shrink-0">
                 <UserAvatar profile={profile} className="h-8 w-8 shrink-0" />
                 <div className="min-w-0 flex-1 space-y-2">
@@ -2590,6 +2794,7 @@ export default function TaskDetailPage() {
                   </p>
                 </div>
               </div>
+              )}
                 </TabsContent>
 
                 <TabsContent value="subtasks" className="m-0 flex-1 overflow-y-auto p-5 space-y-3">
@@ -2651,7 +2856,7 @@ export default function TaskDetailPage() {
                       }))}
                       selected={subtaskAssigneeFilters}
                       onChange={setSubtaskAssigneeFilters}
-                      placeholder="Anyone"
+                      placeholder="Any owner"
                       searchPlaceholder="Search people..."
                       className="w-full sm:w-40"
                     />
@@ -2887,13 +3092,13 @@ export default function TaskDetailPage() {
                   </SelectContent>
                 </Select>
                 <p className="text-[11px] text-muted-foreground">
-                  Flow: Open → In Progress → Development Completed → Testing → Testing Completed → Released. Cancelled anytime.
+                  Flow: Open → In Progress → Development Completed → Testing → Testing Completed → Released. Paused can be used anytime and resumed to an active status. Cancelled anytime.
                 </p>
                 {awaitingApproval && (
                   <p className="text-[11px] text-muted-foreground">
                     {approvalStatus === 'rejected'
-                      ? 'Rejected by the assignee — request approval again after updating the task.'
-                      : `Waiting for ${task.assignee?.full_name ?? task.assignee?.email ?? 'the assignee'} to approve before work starts.`}
+                      ? 'Rejected by the owner — request approval again after updating the task.'
+                      : `Waiting for ${task.assignee?.full_name ?? task.assignee?.email ?? 'the owner'} to approve before work starts.`}
                   </p>
                 )}
               </div>
@@ -3004,9 +3209,9 @@ export default function TaskDetailPage() {
                 </Select>
               </div>
 
-              {/* Assignee */}
+              {/* Owner */}
               <div className="space-y-1.5">
-                <label className="text-xs text-muted-foreground">Assignee</label>
+                <label className="text-xs text-muted-foreground">Owner</label>
                 <Popover open={assigneeOpen} onOpenChange={setAssigneeOpen}>
                   <PopoverTrigger asChild>
                     <Button
@@ -3074,12 +3279,42 @@ export default function TaskDetailPage() {
                 </Popover>
               </div>
 
+              {/* CC */}
+              <div className="space-y-1.5">
+                <label className="text-xs text-muted-foreground">CC</label>
+                <MultiSelect
+                  options={members.map((m: any) => ({
+                    value: m.id,
+                    label: m.full_name ?? m.email,
+                  }))}
+                  selected={taskCc.map((person) => person.id)}
+                  onChange={(ids) => void saveTaskCc(ids)}
+                  placeholder="Add teammates to CC..."
+                  searchPlaceholder="Search members..."
+                  emptyText="No members found."
+                  className="w-full"
+                  disabled={ccSaving || !can('task.update')}
+                />
+                {taskCc.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {taskCc.map((person) => (
+                      <Badge key={person.id} variant="secondary" className="text-[10px] font-normal">
+                        {userLabel(person)}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+                <p className="text-[11px] text-muted-foreground">
+                  CCed teammates get comment and status updates.
+                </p>
+              </div>
+
               {/* Private */}
               <div className="flex items-start justify-between gap-3 rounded-lg border border-border/60 p-3">
                 <div className="min-w-0">
                   <label className="text-xs font-medium">Private task</label>
                   <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    Only the reporter, assignee and super admins can see or open this task.
+                    Only the reporter, owner and super admins can see or open this task.
                   </p>
                 </div>
                 <Switch
@@ -3421,7 +3656,7 @@ export default function TaskDetailPage() {
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <label className="text-sm font-medium">Assignee</label>
+                <label className="text-sm font-medium">Owner</label>
                 <Select value={subtaskAssignee} onValueChange={setSubtaskAssignee}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -3438,6 +3673,21 @@ export default function TaskDetailPage() {
                 <label className="text-sm font-medium">Due date</label>
                 <DatePicker value={subtaskDueDate} onChange={setSubtaskDueDate} placeholder="No due date" />
               </div>
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium">CC</label>
+              <MultiSelect
+                options={members.map((member) => ({
+                  value: member.id,
+                  label: userLabel(member),
+                }))}
+                selected={subtaskCcIds}
+                onChange={setSubtaskCcIds}
+                placeholder="Add teammates to CC..."
+                searchPlaceholder="Search members..."
+                emptyText="No members found."
+                className="w-full"
+              />
             </div>
           </div>
           <DialogFooter>

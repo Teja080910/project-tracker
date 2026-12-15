@@ -3,6 +3,7 @@ import {
   Circle,
   CircleDot,
   CircleSlash,
+  PauseCircle,
   Bug,
   ListTodo,
   BookHeadphones,
@@ -36,6 +37,7 @@ export const TASK_TYPES: { value: TaskType; label: string; icon: LucideIcon; col
 export const TASK_STATUSES: { value: TaskStatus; label: string; icon: LucideIcon; color: string }[] = [
   { value: 'open', label: 'Open', icon: Circle, color: 'gray' },
   { value: 'in_progress', label: 'In Progress', icon: CircleDot, color: 'blue' },
+  { value: 'paused', label: 'Paused', icon: PauseCircle, color: 'amber' },
   { value: 'testing', label: 'Testing', icon: FlaskConical, color: 'purple' },
   { value: 'test_release', label: 'Testing Completed', icon: Rocket, color: 'amber' },
   { value: 'released', label: 'Released', icon: BadgeCheck, color: 'green' },
@@ -53,19 +55,58 @@ export const TASK_STATUS_FLOW: TaskStatus[] = [
   'released',
 ];
 
+/** Working statuses a task can pause from and resume back into. */
+export const PAUSABLE_TASK_STATUSES = new Set<string>([
+  'open',
+  'in_progress',
+  'completed',
+  'testing',
+  'test_release',
+  'brief',
+  'review',
+  'approved',
+  'scheduled',
+  'todo',
+]);
+
 export function canTransitionStatus(from: TaskStatus, to: TaskStatus): boolean {
   if (from === to) return true;
   if (to === 'cancelled') return true;
   if (from === 'cancelled') return to === 'open';
+  if (to === 'paused') return PAUSABLE_TASK_STATUSES.has(from);
+  if (from === 'paused') return PAUSABLE_TASK_STATUSES.has(to);
   const fromIndex = TASK_STATUS_FLOW.indexOf(from);
   const toIndex = TASK_STATUS_FLOW.indexOf(to);
   if (fromIndex < 0 || toIndex < 0) return false;
   return toIndex <= fromIndex || toIndex === fromIndex + 1;
 }
 
+const TASK_COMMENT_LOCKED_STATUSES = new Set([
+  'released',
+  'cancelled',
+  'closed',
+  'published',
+  'paid',
+  'done',
+  'archived',
+]);
+
+/** Closed, archived, or deleted tasks keep comments read-only. */
+export function isTaskCommentLocked(task?: {
+  status?: string | null;
+  archived_at?: string | null;
+  deleted_at?: string | null;
+  archivedAt?: string | null;
+  deletedAt?: string | null;
+} | null): boolean {
+  if (!task) return false;
+  if (task.archived_at || task.archivedAt || task.deleted_at || task.deletedAt) return true;
+  return TASK_COMMENT_LOCKED_STATUSES.has(String(task.status ?? '').toLowerCase());
+}
+
 /** Statuses shown by default for each working role. */
-export const DEVELOPER_DEFAULT_STATUSES: TaskStatus[] = ['open', 'in_progress', 'completed'];
-export const TESTER_DEFAULT_STATUSES: TaskStatus[] = ['testing', 'test_release'];
+export const DEVELOPER_DEFAULT_STATUSES: TaskStatus[] = ['open', 'in_progress', 'completed', 'paused'];
+export const TESTER_DEFAULT_STATUSES: TaskStatus[] = ['testing', 'test_release', 'paused'];
 
 export function getDefaultTaskStatuses(role?: string | null): TaskStatus[] | null {
   if (role === 'developer' || role === 'devops') return DEVELOPER_DEFAULT_STATUSES;

@@ -447,7 +447,7 @@ export function ProjectTaskList({
             options={[{ value: '__unassigned__', label: 'Unassigned' }, ...assigneeOptions]}
             selected={assigneeFilterIds}
             onChange={handleAssigneeFiltersChange}
-            placeholder="Anyone"
+            placeholder="Any owner"
             searchPlaceholder="Search people..."
             className="w-full sm:w-40"
           />

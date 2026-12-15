@@ -190,7 +190,7 @@ export function TaskListHeader({ className }: { className?: string }) {
       <span>Task</span>
       <span>Milestone</span>
       <span className="text-right">Priority</span>
-      <span className="text-center">Assignee</span>
+      <span className="text-center">Owner</span>
       <span className="text-right">Status</span>
     </div>
   );

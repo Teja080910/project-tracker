@@ -8,6 +8,7 @@ import {
   Circle,
   CircleDot,
   CircleSlash,
+  PauseCircle,
   ListTodo,
   ArrowRight,
   Activity,
@@ -31,6 +32,7 @@ interface DashboardStats {
   activeProjects: number;
   openTasks: number;
   inProgressTasks: number;
+  pausedTasks: number;
   completedTasks: number;
   cancelledTasks: number;
   myTasks: number;
@@ -57,7 +59,7 @@ export default function DashboardPage() {
     const projectIds = visibleProjects.map((project) => project.id);
     const fallbackId = '00000000-0000-0000-0000-000000000000';
 
-    const [myTasksRes, recentTasksRes, openRes, inProgressRes, completedRes, cancelledRes] = await Promise.all([
+    const [myTasksRes, recentTasksRes, openRes, inProgressRes, pausedRes, completedRes, cancelledRes] = await Promise.all([
       platform
         .from('tasks')
         .select('*, project:projects(*), assignee:profiles!assignee_id(*), reporter:profiles!reporter_id(*)')
@@ -74,6 +76,7 @@ export default function DashboardPage() {
         .limit(5),
       platform.from('tasks').select('id', { count: 'exact', head: true }).in('project_id', projectIds.length > 0 ? projectIds : [fallbackId]).eq('status', 'open').is('deleted_at', null),
       platform.from('tasks').select('id', { count: 'exact', head: true }).in('project_id', projectIds.length > 0 ? projectIds : [fallbackId]).eq('status', 'in_progress').is('deleted_at', null),
+      platform.from('tasks').select('id', { count: 'exact', head: true }).in('project_id', projectIds.length > 0 ? projectIds : [fallbackId]).eq('status', 'paused').is('deleted_at', null),
       platform.from('tasks').select('id', { count: 'exact', head: true }).in('project_id', projectIds.length > 0 ? projectIds : [fallbackId]).eq('status', 'completed').is('deleted_at', null),
       platform.from('tasks').select('id', { count: 'exact', head: true }).in('project_id', projectIds.length > 0 ? projectIds : [fallbackId]).eq('status', 'cancelled').is('deleted_at', null),
     ]);
@@ -86,6 +89,7 @@ export default function DashboardPage() {
       activeProjects: visibleProjects.filter((project) => project.status === 'active').length,
       openTasks: openRes.count ?? 0,
       inProgressTasks: inProgressRes.count ?? 0,
+      pausedTasks: pausedRes.count ?? 0,
       completedTasks: completedRes.count ?? 0,
       cancelledTasks: cancelledRes.count ?? 0,
       myTasks: myTasksData.length,
@@ -118,6 +122,7 @@ export default function DashboardPage() {
     { label: 'My Tasks', value: stats?.myTasks ?? 0, icon: ListTodo, gradient: 'from-amber-500/20 to-amber-600/10', iconBg: 'bg-amber-500/10 text-amber-500', ring: 'ring-amber-500/20' },
     { label: 'Open', value: stats?.openTasks ?? 0, icon: Circle, gradient: 'from-gray-500/20 to-gray-600/10', iconBg: 'bg-gray-500/10 text-gray-500', ring: 'ring-gray-500/20' },
     { label: 'In Progress', value: stats?.inProgressTasks ?? 0, icon: CircleDot, gradient: 'from-blue-500/20 to-indigo-600/10', iconBg: 'bg-blue-500/10 text-blue-500', ring: 'ring-blue-500/20' },
+    { label: 'Paused', value: stats?.pausedTasks ?? 0, icon: PauseCircle, gradient: 'from-amber-500/20 to-orange-600/10', iconBg: 'bg-amber-500/10 text-amber-500', ring: 'ring-amber-500/20' },
     { label: 'Dev Completed', value: stats?.completedTasks ?? 0, icon: CheckCircle2, gradient: 'from-green-500/20 to-emerald-600/10', iconBg: 'bg-green-500/10 text-green-500', ring: 'ring-green-500/20' },
     { label: 'Cancelled', value: stats?.cancelledTasks ?? 0, icon: CircleSlash, gradient: 'from-red-500/20 to-rose-600/10', iconBg: 'bg-red-500/10 text-red-500', ring: 'ring-red-500/20' },
   ];
@@ -135,7 +140,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Stat Cards */}
-      <div className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-4 2xl:grid-cols-7">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-4 2xl:grid-cols-8">
         {statCards.map((card, i) => {
           const Icon = card.icon;
           return (
