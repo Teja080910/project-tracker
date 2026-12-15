@@ -68,7 +68,7 @@ export default function RolesPermissionsPage() {
         platform.from('roles').select('*').limit(1000),
         platform.from('role_scopes').select('*').limit(1000),
         platform.from('permissions').select('*').limit(1000),
-        platform.from('role_permissions').select('*').limit(2000),
+        platform.from('role_permissions').select('*').limit(1000),
       ]);
       if (cancelled) return;
       const error =
