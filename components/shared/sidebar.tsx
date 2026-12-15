@@ -14,6 +14,7 @@ import {
   Sparkles,
   CalendarDays,
   BookOpen,
+  ShieldCheck,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/lib/auth-context';
@@ -29,6 +30,7 @@ const navItems = [
   { href: '/app/notifications', label: 'Notifications', icon: Bell },
   { href: '/app/guide', label: 'Guide', icon: BookOpen },
   { href: '/app/users', label: 'Users', icon: Users, adminOnly: true },
+  { href: '/app/roles', label: 'Roles & Permissions', icon: ShieldCheck, adminOnly: true },
 ];
 
 export function Sidebar() {
