@@ -79,6 +79,8 @@ import { UserAvatar } from '@/components/shared/user-avatar';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { StatusBadge, TypeBadge, PriorityBadge } from '@/components/shared/badges';
 import { EmptyState } from '@/components/shared/empty-state';
+import { FormattedMessage } from '@/components/shared/formatted-message';
+import { MessageFormatToolbar } from '@/components/shared/message-format-toolbar';
 import { PaginationControls } from '@/components/shared/pagination';
 import { MultiSelect } from '@/components/shared/multi-select';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
@@ -97,6 +99,11 @@ import {
   isTaskCommentLocked,
 } from '@/lib/constants';
 import { formatDate, formatRelativeTime, cn, userLabel } from '@/lib/utils';
+import {
+  applyMessageFormat,
+  getMessageFormatShortcut,
+  type MessageFormat,
+} from '@/lib/message-format';
 import { toast } from 'sonner';
 import { usePermissions } from '@/lib/use-permissions';
 import type { Task, Comment, CommentReaction, ActivityLog, Milestone, Profile, Project, ProjectDoc, TaskTestCase, Workstream } from '@/lib/types';
@@ -683,33 +690,48 @@ export default function TaskDetailPage() {
     }
   };
 
-  const renderMessage = (text: string) => {
-    const sorted = [...members].sort(
-      (a, b) => (b.full_name ?? b.email).length - (a.full_name ?? a.email).length
+  const applyCommentFormatting = (
+    format: MessageFormat,
+    value: string,
+    setValue: (next: string) => void,
+    ref: React.RefObject<HTMLTextAreaElement>,
+    linkUrl?: string
+  ) => {
+    const el = ref.current;
+    if (!el) return;
+    let resolvedLink = linkUrl;
+    if (format === 'link' && !resolvedLink) {
+      const entered = window.prompt('Link URL (https://...)', 'https://');
+      if (!entered?.trim()) return;
+      resolvedLink = entered.trim();
+    }
+    const result = applyMessageFormat(
+      value,
+      el.selectionStart ?? value.length,
+      el.selectionEnd ?? value.length,
+      format,
+      resolvedLink
     );
-    const pattern = sorted
-      .map((m: any) => `@${(m.full_name ?? m.email).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)
-      .join('|');
-    if (!pattern) return text;
-    const parts = text.split(new RegExp(`(${pattern})`));
-    return parts.map((part, i) => {
-      const m = sorted.find((x: any) => `@${x.full_name ?? x.email}` === part);
-      if (m) {
-        const name = m.full_name ?? m.email;
-        const isMe = m.id === user?.id;
-        return (
-          <span
-            key={i}
-            className={`font-semibold px-1.5 py-0.5 rounded-md text-white text-[13px] ${
-              isMe ? 'bg-green-600' : 'bg-[#800000]'
-            }`}
-          >
-            {name}
-          </span>
-        );
-      }
-      return <span key={i}>{part}</span>;
+    setValue(result.value);
+    requestAnimationFrame(() => {
+      const current = ref.current;
+      if (!current) return;
+      current.focus();
+      current.setSelectionRange(result.selectionStart, result.selectionEnd);
     });
+  };
+
+  const handleCommentFormatShortcut = (
+    e: React.KeyboardEvent,
+    value: string,
+    setValue: (next: string) => void,
+    ref: React.RefObject<HTMLTextAreaElement>
+  ): boolean => {
+    const format = getMessageFormatShortcut(e);
+    if (!format) return false;
+    e.preventDefault();
+    applyCommentFormatting(format, value, setValue, ref);
+    return true;
   };
 
   const toggleReaction = async (commentId: string, emoji: string) => {
@@ -2200,11 +2222,26 @@ export default function TaskDetailPage() {
                             {isEditingThis ? (
                               <div className="space-y-2">
                                 <div className="relative">
+                                  <MessageFormatToolbar
+                                    className="mb-1.5"
+                                    onFormat={(format, linkUrl) =>
+                                      applyCommentFormatting(
+                                        format,
+                                        editingCommentText,
+                                        setEditingCommentText,
+                                        editCommentTextareaRef,
+                                        linkUrl
+                                      )
+                                    }
+                                  />
                                   <Textarea
                                     ref={editCommentTextareaRef}
                                     value={editingCommentText}
                                     onChange={(e) => handleMentionChange(e.target.value, 'edit', editCommentTextareaRef, editingCommentText, setEditingCommentText, setEditMentionQuery, setEditMentionIndex, setEditMentionOpen)}
-                                    onKeyDown={(e) => handleMentionKeyDown(e, 'edit', editMentionOpen, editMentionCandidates, editMentionIndex, setEditMentionIndex, setEditMentionOpen, (m) => insertMention(m, 'edit', editCommentTextareaRef, editingCommentText, setEditingCommentText, setEditMentionOpen, setEditMentionQuery), saveCommentEdit)}
+                                    onKeyDown={(e) => {
+                                      if (handleCommentFormatShortcut(e, editingCommentText, setEditingCommentText, editCommentTextareaRef)) return;
+                                      handleMentionKeyDown(e, 'edit', editMentionOpen, editMentionCandidates, editMentionIndex, setEditMentionIndex, setEditMentionOpen, (m) => insertMention(m, 'edit', editCommentTextareaRef, editingCommentText, setEditingCommentText, setEditMentionOpen, setEditMentionQuery), saveCommentEdit);
+                                    }}
                                     rows={6}
                                     className="bg-background text-foreground text-sm resize min-h-[140px] max-w-full"
                                     autoFocus
@@ -2260,7 +2297,11 @@ export default function TaskDetailPage() {
                             ) : (
                               <>
                                 {comment.message.trim() !== '' && comment.message.trim() !== ' ' && (
-                                  <p>{renderMessage(comment.message)}</p>
+                                  <FormattedMessage
+                                    text={comment.message}
+                                    members={members}
+                                    currentUserId={user?.id}
+                                  />
                                 )}
                                 {comment.edited_at && (
                                   <span className={`block mt-1 text-[10px] ${isMine ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>
@@ -2476,10 +2517,25 @@ export default function TaskDetailPage() {
                                             {!commentsLocked && editingCommentId === reply.id ? (
                                               <div className="w-full space-y-2">
                                                 <div className="relative">
+                                                  <MessageFormatToolbar
+                                                    className="mb-1.5"
+                                                    onFormat={(format, linkUrl) =>
+                                                      applyCommentFormatting(
+                                                        format,
+                                                        editingCommentText,
+                                                        setEditingCommentText,
+                                                        editCommentTextareaRef,
+                                                        linkUrl
+                                                      )
+                                                    }
+                                                  />
                                                   <Textarea
                                                     value={editingCommentText}
                                                     onChange={(e) => handleMentionChange(e.target.value, 'edit', editCommentTextareaRef, editingCommentText, setEditingCommentText, setEditMentionQuery, setEditMentionIndex, setEditMentionOpen)}
-                                                    onKeyDown={(e) => handleMentionKeyDown(e, 'edit', editMentionOpen, editMentionCandidates, editMentionIndex, setEditMentionIndex, setEditMentionOpen, (m) => insertMention(m, 'edit', editCommentTextareaRef, editingCommentText, setEditingCommentText, setEditMentionOpen, setEditMentionQuery), saveCommentEdit)}
+                                                    onKeyDown={(e) => {
+                                                      if (handleCommentFormatShortcut(e, editingCommentText, setEditingCommentText, editCommentTextareaRef)) return;
+                                                      handleMentionKeyDown(e, 'edit', editMentionOpen, editMentionCandidates, editMentionIndex, setEditMentionIndex, setEditMentionOpen, (m) => insertMention(m, 'edit', editCommentTextareaRef, editingCommentText, setEditingCommentText, setEditMentionOpen, setEditMentionQuery), saveCommentEdit);
+                                                    }}
                                                     rows={4}
                                                     className="bg-background text-foreground text-sm resize min-h-[100px] max-w-full"
                                                     autoFocus
@@ -2573,7 +2629,11 @@ export default function TaskDetailPage() {
                                                 </div>
                                               )}
                                               {reply.message.trim() !== '' && reply.message.trim() !== ' ' && (
-                                                <p>{renderMessage(reply.message)}</p>
+                                                <FormattedMessage
+                                                  text={reply.message}
+                                                  members={members}
+                                                  currentUserId={user?.id}
+                                                />
                                               )}
                                               {reply.edited_at && (
                                                 <span className="mt-1 block text-[10px] opacity-70">(edited)</span>
@@ -2711,12 +2771,22 @@ export default function TaskDetailPage() {
                     </div>
                   )}
                   <div className="relative">
+                    <MessageFormatToolbar
+                      className="mb-1.5"
+                      onFormat={(format, linkUrl) =>
+                        applyCommentFormatting(format, newComment, setNewComment, commentTextareaRef, linkUrl)
+                      }
+                      disabled={commentsLocked || !can('task.comment.create')}
+                    />
                     <Textarea
                       ref={commentTextareaRef}
-                      placeholder="Write a comment... paste an image or use @ to mention someone"
+                      placeholder="Write a comment... use @ to mention, Ctrl+B bold, Ctrl+I italic"
                       value={newComment}
                       onChange={(e) => handleMentionChange(e.target.value, 'comment', commentTextareaRef, newComment, setNewComment, setMentionQuery, setMentionIndex, setMentionOpen)}
-                      onKeyDown={(e) => handleMentionKeyDown(e, 'comment', mentionOpen, mentionCandidates, mentionIndex, setMentionIndex, setMentionOpen, (m) => insertMention(m, 'comment', commentTextareaRef, newComment, setNewComment, setMentionOpen, setMentionQuery), addComment)}
+                      onKeyDown={(e) => {
+                        if (handleCommentFormatShortcut(e, newComment, setNewComment, commentTextareaRef)) return;
+                        handleMentionKeyDown(e, 'comment', mentionOpen, mentionCandidates, mentionIndex, setMentionIndex, setMentionOpen, (m) => insertMention(m, 'comment', commentTextareaRef, newComment, setNewComment, setMentionOpen, setMentionQuery), addComment);
+                      }}
                       onPaste={handleCommentPaste}
                       rows={3}
                     />

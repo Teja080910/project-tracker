@@ -44,6 +44,7 @@ import { BackButton } from '@/components/shared/back-button';
 import { UserAvatar } from '@/components/shared/user-avatar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { MultiSelect } from '@/components/shared/multi-select';
+import { MessageFormatToolbar } from '@/components/shared/message-format-toolbar';
 import { PaginationControls } from '@/components/shared/pagination';
 import { DatePicker } from '@/components/shared/date-picker';
 import { StatusBadge, TypeBadge, PriorityBadge } from '@/components/shared/badges';
@@ -61,6 +62,11 @@ import {
   TASK_PRIORITIES,
 } from '@/lib/constants';
 import { formatDate, cn, userLabel } from '@/lib/utils';
+import {
+  applyMessageFormat,
+  getMessageFormatShortcut,
+  type MessageFormat,
+} from '@/lib/message-format';
 import { toast } from 'sonner';
 import type { Version, Task, Project, Profile, TaskStatus } from '@/lib/types';
 
@@ -541,6 +547,31 @@ function VersionDetailContent() {
     });
   };
 
+  const applyTaskCommentFormatting = (format: MessageFormat, linkUrl?: string) => {
+    const el = taskCommentTextareaRef.current;
+    if (!el) return;
+    let resolvedLink = linkUrl;
+    if (format === 'link' && !resolvedLink) {
+      const entered = window.prompt('Link URL (https://...)', 'https://');
+      if (!entered?.trim()) return;
+      resolvedLink = entered.trim();
+    }
+    const result = applyMessageFormat(
+      taskComment,
+      el.selectionStart ?? taskComment.length,
+      el.selectionEnd ?? taskComment.length,
+      format,
+      resolvedLink
+    );
+    setTaskComment(result.value);
+    requestAnimationFrame(() => {
+      const current = taskCommentTextareaRef.current;
+      if (!current) return;
+      current.focus();
+      current.setSelectionRange(result.selectionStart, result.selectionEnd);
+    });
+  };
+
   const handleTaskCommentKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (mentionOpen) {
       if (e.key === 'ArrowDown') {
@@ -557,6 +588,12 @@ function VersionDetailContent() {
       } else if (e.key === 'Escape') {
         setMentionOpen(false);
       }
+      return;
+    }
+    const format = getMessageFormatShortcut(e);
+    if (format) {
+      e.preventDefault();
+      applyTaskCommentFormatting(format);
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -868,13 +905,17 @@ function VersionDetailContent() {
                 </div>
               )}
               <div className="relative">
+                <MessageFormatToolbar
+                  className="mb-1.5"
+                  onFormat={(format, linkUrl) => applyTaskCommentFormatting(format, linkUrl)}
+                />
                 <Textarea
                   ref={taskCommentTextareaRef}
                   value={taskComment}
                   onChange={(e) => handleTaskCommentChange(e.target.value)}
                   onKeyDown={handleTaskCommentKeyDown}
                   rows={3}
-                  placeholder="Add a comment... paste an image or use @ to mention someone (optional)"
+                  placeholder="Add a comment... use @ to mention, Ctrl+B bold, Ctrl+I italic"
                 />
                 {mentionOpen && taskMentionCandidates.length > 0 && (
                   <div className="absolute bottom-full mb-2 w-72 rounded-xl border border-border bg-popover shadow-elevated z-20 overflow-hidden animate-fade-in-scale">
