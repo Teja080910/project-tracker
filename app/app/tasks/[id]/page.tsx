@@ -148,6 +148,8 @@ export default function TaskDetailPage() {
   const [accessDenied, setAccessDenied] = useState(false);
 
   const [newComment, setNewComment] = useState('');
+  const [draftReadyKey, setDraftReadyKey] = useState<string | null>(null);
+  const [draftRestored, setDraftRestored] = useState(false);
   const [commentLoading, setCommentLoading] = useState(false);
   const [imageUploading, setImageUploading] = useState(false);
   const [commentFiles, setCommentFiles] = useState<{ file: File; url: string }[]>([]);
@@ -221,6 +223,41 @@ export default function TaskDetailPage() {
   const tabParamRef = useRef(tabParam);
   tabParamRef.current = tabParam;
   const commentsLocked = !!task && isTaskCommentLocked(task);
+  const draftKey =
+    user?.id && taskId ? `pt:task-chat-draft:${user.id}:${taskId}` : null;
+
+  // Restore an unsent chat draft when the user returns to this task.
+  useEffect(() => {
+    if (!draftKey) return;
+    let saved = '';
+    try {
+      saved = window.localStorage.getItem(draftKey) ?? '';
+    } catch {
+      saved = '';
+    }
+    setNewComment(saved);
+    setDraftRestored(saved.trim().length > 0);
+    setDraftReadyKey(draftKey);
+  }, [draftKey]);
+
+  // Persist the message while typing; clear it when the composer is empty.
+  useEffect(() => {
+    if (!draftKey || draftReadyKey !== draftKey) return;
+    if (!newComment.trim()) {
+      setDraftRestored(false);
+      try {
+        window.localStorage.removeItem(draftKey);
+      } catch {
+        // storage unavailable
+      }
+      return;
+    }
+    try {
+      window.localStorage.setItem(draftKey, newComment);
+    } catch {
+      // storage unavailable
+    }
+  }, [newComment, draftKey, draftReadyKey]);
 
   // A task can close while the page is open; drop any active chat drafts/actions.
   useEffect(() => {
@@ -1151,6 +1188,14 @@ export default function TaskDetailPage() {
         sendPushToUser(person.id, title, body, notifBase.link);
       }
 
+      if (draftKey) {
+        try {
+          window.localStorage.removeItem(draftKey);
+        } catch {
+          // storage unavailable
+        }
+      }
+      setDraftRestored(false);
       setNewComment('');
       setReplyTo(null);
       clearCommentFiles();
@@ -2816,13 +2861,17 @@ export default function TaskDetailPage() {
                     </div>
                   )}
                   <div className="relative">
-                    <MessageFormatToolbar
-                      className="mb-1.5"
-                      onFormat={(format, linkUrl) =>
-                        applyCommentFormatting(format, newComment, setNewComment, commentTextareaRef, linkUrl)
-                      }
-                      disabled={commentsLocked || !can('task.comment.create')}
-                    />
+                    <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                      <MessageFormatToolbar
+                        onFormat={(format, linkUrl) =>
+                          applyCommentFormatting(format, newComment, setNewComment, commentTextareaRef, linkUrl)
+                        }
+                        disabled={commentsLocked || !can('task.comment.create')}
+                      />
+                      {draftRestored && (
+                        <span className="text-[11px] text-muted-foreground">Draft restored</span>
+                      )}
+                    </div>
                     <Textarea
                       ref={commentTextareaRef}
                       placeholder="Write a comment... use @ to mention, Ctrl+B bold, Ctrl+I italic"
