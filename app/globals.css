@@ -457,6 +457,39 @@
 .doc-content li + li {
   margin-top: 0.25rem;
 }
+.doc-content ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+.doc-content ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+.doc-content ul[data-type="taskList"] li > label {
+  display: flex;
+  align-items: center;
+  margin-top: 0.25rem;
+  user-select: none;
+}
+.doc-content ul[data-type="taskList"] li > label input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  cursor: pointer;
+  accent-color: hsl(var(--primary));
+}
+.doc-content ul[data-type="taskList"] li > div {
+  flex: 1;
+  min-width: 0;
+}
+.doc-content ul[data-type="taskList"] li > div > p:first-child {
+  margin-top: 0;
+}
+.doc-content ul[data-type="taskList"] li[data-checked="true"] > div {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
 .doc-content a {
   color: hsl(var(--primary));
   text-decoration: underline;

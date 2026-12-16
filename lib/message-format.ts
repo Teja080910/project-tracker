@@ -208,26 +208,49 @@ export function continueMessageListOnEnter(
   if (caret !== lineEnd) return null;
 
   const line = value.slice(lineStart, lineEnd);
-  const match = line.match(/^(\s*)([-*]|\d+\.)\s+(.*)$/);
+  const orderedMatch = line.match(/^(\s*)(\d+\.)(?:\s+(.*))?$/);
+  const bulletMatch = orderedMatch ? null : line.match(/^(\s*)([-*])\s+(.*)$/);
+  const match = orderedMatch ?? bulletMatch;
   if (!match) return null;
 
   const indent = match[1] ?? '';
   const marker = match[2] ?? '-';
   const content = match[3] ?? '';
-
-  // Enter on an empty item exits the list instead of adding another marker.
-  if (content.trim().length === 0) {
-    return {
-      value: value.slice(0, lineStart) + value.slice(lineEnd),
-      selectionStart: lineStart,
-      selectionEnd: lineStart,
-    };
-  }
-
   const ordered = /^\d+\.$/.test(marker);
   const nextNumber = ordered ? Number.parseInt(marker, 10) + 1 : null;
   const nextMarker = ordered ? `${nextNumber}.` : marker;
   const insert = `\n${indent}${nextMarker} `;
+
+  if (content.trim().length === 0) {
+    // Pressing Enter on an empty item that follows another list item exits the list.
+    const previousLine =
+      lineStart > 0
+        ? value.slice(value.lastIndexOf('\n', Math.max(0, lineStart - 2)) + 1, lineStart - 1)
+        : '';
+    const previousMatch = previousLine.match(/^(\s*)([-*]|\d+\.)(?:\s|$)/);
+    const previousIsSameList =
+      !!previousMatch &&
+      previousMatch[1] === indent &&
+      (/^\d+\.$/.test(previousMatch[2] ?? '') === ordered);
+    if (previousIsSameList) {
+      return {
+        value: value.slice(0, lineStart) + value.slice(lineEnd),
+        selectionStart: lineStart,
+        selectionEnd: lineStart,
+      };
+    }
+    // First item typed as "1." / "1. " auto-enables the next number on Enter.
+    const normalizedLine = ordered && !line.endsWith(' ') ? `${line} ` : line;
+    const nextValue =
+      value.slice(0, lineStart) + normalizedLine + insert + value.slice(lineEnd);
+    const nextCaret = lineStart + normalizedLine.length + insert.length;
+    return {
+      value: nextValue,
+      selectionStart: nextCaret,
+      selectionEnd: nextCaret,
+    };
+  }
+
   let nextValue = value.slice(0, lineEnd) + insert + value.slice(lineEnd);
 
   // Renumber consecutive following ordered items (1., 2. -> 2., 3.) like Slack.

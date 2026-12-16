@@ -6,6 +6,7 @@ import Link from 'next/link';
 import {
   Archive,
   ArchiveRestore,
+  BookOpen,
   Flag,
   Layers3,
   Loader2,
@@ -464,8 +465,17 @@ export default function WorkstreamDetailPage() {
             </div>
           </div>
         </div>
-        {canManageWorkstream ? (
-          <div className="shrink-0 justify-self-end">
+        <div className="flex shrink-0 items-center justify-self-end gap-1.5">
+          <Button variant="outline" size="sm" className="px-2.5 sm:px-3" asChild>
+            <Link
+              href={`/app/projects/${projectSlug}/workstreams/${wsSlug}/docs`}
+              aria-label="Workstream docs"
+            >
+              <BookOpen className="h-4 w-4 sm:mr-2" />
+              <span className="hidden sm:inline">Docs</span>
+            </Link>
+          </Button>
+          {canManageWorkstream && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon" className="h-9 w-9" aria-label="Workstream actions">
@@ -487,10 +497,8 @@ export default function WorkstreamDetailPage() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-          </div>
-        ) : (
-          <span />
-        )}
+          )}
+        </div>
         {workstream.description && (
           <p className="col-span-full text-sm text-muted-foreground sm:col-start-2 sm:col-end-3">
             {workstream.description}

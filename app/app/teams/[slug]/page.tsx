@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
+  BookOpen,
   Check,
   FolderKanban,
   Loader2,
@@ -312,49 +313,55 @@ export default function TeamDetailPage() {
           <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl">{team.name}</h1>
 
         </div>
-        {canManageTeam ? (
-          <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
-            <DialogTrigger asChild>
-              <Button variant="outline" size="sm" className="shrink-0 justify-self-end px-2.5 sm:px-3" aria-label="Team settings">
-                <Settings className="h-4 w-4 sm:mr-2" />
-                <span className="hidden sm:inline">Settings</span>
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Team Settings</DialogTitle>
-              </DialogHeader>
-              <div className="space-y-4 py-2">
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Name</label>
-                  <Input value={editName} onChange={(e) => setEditName(e.target.value)} />
+        <div className="flex shrink-0 items-center justify-self-end gap-1.5">
+          <Button variant="outline" size="sm" className="px-2.5 sm:px-3" asChild>
+            <Link href={`/app/teams/${team.slug ?? slug}/docs`} aria-label="Team docs">
+              <BookOpen className="h-4 w-4 sm:mr-2" />
+              <span className="hidden sm:inline">Docs</span>
+            </Link>
+          </Button>
+          {canManageTeam && (
+            <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
+              <DialogTrigger asChild>
+                <Button variant="outline" size="sm" className="px-2.5 sm:px-3" aria-label="Team settings">
+                  <Settings className="h-4 w-4 sm:mr-2" />
+                  <span className="hidden sm:inline">Settings</span>
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Team Settings</DialogTitle>
+                </DialogHeader>
+                <div className="space-y-4 py-2">
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium">Name</label>
+                    <Input value={editName} onChange={(e) => setEditName(e.target.value)} />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium">Description</label>
+                    <Textarea
+                      value={editDescription}
+                      onChange={(e) => setEditDescription(e.target.value)}
+                      rows={4}
+                    />
+                  </div>
+                  <div className="flex justify-end">
+                    <Button onClick={saveTeam} disabled={saving}>
+                      {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                      Save Changes
+                    </Button>
+                  </div>
+                  <div className="pt-4 border-t">
+                    <Button variant="destructive" size="sm" onClick={() => setDeleteOpen(true)}>
+                      <Trash2 className="h-4 w-4 mr-2" />
+                      Delete Team
+                    </Button>
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Description</label>
-                  <Textarea
-                    value={editDescription}
-                    onChange={(e) => setEditDescription(e.target.value)}
-                    rows={4}
-                  />
-                </div>
-                <div className="flex justify-end">
-                  <Button onClick={saveTeam} disabled={saving}>
-                    {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                    Save Changes
-                  </Button>
-                </div>
-                <div className="pt-4 border-t">
-                  <Button variant="destructive" size="sm" onClick={() => setDeleteOpen(true)}>
-                    <Trash2 className="h-4 w-4 mr-2" />
-                    Delete Team
-                  </Button>
-                </div>
-              </div>
-            </DialogContent>
-          </Dialog>
-        ) : (
-          <span />
-        )}
+              </DialogContent>
+            </Dialog>
+          )}
+        </div>
         <p className="col-span-full text-xs text-muted-foreground sm:col-start-2 sm:col-end-3 sm:text-sm">
           Created {formatDate(team.created_at)} · {members.length} members · {projects.length} projects
         </p>
