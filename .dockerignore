@@ -3,6 +3,7 @@ node_modules
 **/.next*
 dist
 .git
+.github
 .gitignore
 .env
 .env.*
@@ -10,3 +11,11 @@ dist
 *.log
 .DS_Store
 *.tsbuildinfo
+android
+android*
+store-assets
+docs
+scripts
+capacitor.config.ts
+netlify.toml
+README.md

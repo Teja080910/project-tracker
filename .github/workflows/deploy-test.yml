@@ -9,6 +9,10 @@ concurrency:
   group: test-deploy
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  packages: write
+
 env:
   NEXT_PUBLIC_API_URL: https://tracker-test.arkasodhara.tech
   NEXT_PUBLIC_AUTH_URL: https://auth-test.arkasodhara.tech
@@ -16,26 +20,47 @@ env:
   NEXT_PUBLIC_FILES_URL: https://files-test.arkasodhara.tech/pt-task-screenshots
   NEXT_PUBLIC_APP_URL: https://tracker-test.arkasodhara.tech
   NEXT_PUBLIC_APP_NAME: Arkasodhara Test
+  IMAGE_NAME: ghcr.io/teja080910/project-tracker-test-web
 
 jobs:
   deploy:
     name: Deploy to co-money test
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
-      - name: Build on x64
-        env:
-          NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${{ secrets.TRACKER_VAPID_PUBLIC_KEY }}
-        run: |
-          npm ci
-          npm run build
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push test web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:test
+            ${{ env.IMAGE_NAME }}:${{ github.sha }}
+          build-args: |
+            NEXT_PUBLIC_API_URL=${{ env.NEXT_PUBLIC_API_URL }}
+            NEXT_PUBLIC_AUTH_URL=${{ env.NEXT_PUBLIC_AUTH_URL }}
+            NEXT_PUBLIC_WS_URL=${{ env.NEXT_PUBLIC_WS_URL }}
+            NEXT_PUBLIC_FILES_URL=${{ env.NEXT_PUBLIC_FILES_URL }}
+            NEXT_PUBLIC_APP_URL=${{ env.NEXT_PUBLIC_APP_URL }}
+            NEXT_PUBLIC_APP_NAME=${{ env.NEXT_PUBLIC_APP_NAME }}
+            NEXT_PUBLIC_VAPID_PUBLIC_KEY=${{ secrets.TRACKER_VAPID_PUBLIC_KEY }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+          sbom: false
 
       - name: Configure SSH
         run: |
@@ -58,15 +83,14 @@ jobs:
             --exclude '*.tsbuildinfo' \
             ./ "${{ secrets.TEST_TRACKER_USER }}@${{ secrets.TEST_TRACKER_HOST }}:/opt/pt-test/project-tracker/"
 
-      - name: Build test web image
+      - name: Pull image and restart test web
         run: |
-          ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes "${{ secrets.TEST_TRACKER_USER }}@${{ secrets.TEST_TRACKER_HOST }}" \
-            "cd /opt/pt-test/docker/deploy/test && docker compose build --provenance=false --sbom=false --progress plain web-project-tracker"
-
-      - name: Restart test web
-        run: |
-          ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes "${{ secrets.TEST_TRACKER_USER }}@${{ secrets.TEST_TRACKER_HOST }}" \
-            "cd /opt/pt-test/docker/deploy/test && docker compose up -d --no-deps --wait --wait-timeout 120 web-project-tracker"
+          printf '%s' "${{ github.token }}" | ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes \
+            "${{ secrets.TEST_TRACKER_USER }}@${{ secrets.TEST_TRACKER_HOST }}" \
+            "docker login ghcr.io -u ${{ github.actor }} --password-stdin"
+          ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes \
+            "${{ secrets.TEST_TRACKER_USER }}@${{ secrets.TEST_TRACKER_HOST }}" \
+            "set -e; docker pull ${{ env.IMAGE_NAME }}:${{ github.sha }}; docker tag ${{ env.IMAGE_NAME }}:${{ github.sha }} pt-test-web:latest; cd /opt/pt-test/docker/deploy/test; docker compose --env-file .env up -d --no-deps --no-build --force-recreate --wait --wait-timeout 120 web-project-tracker; docker logout ghcr.io >/dev/null 2>&1 || true"
 
       - name: Done
         run: echo "Deployed https://tracker-test.arkasodhara.tech"
