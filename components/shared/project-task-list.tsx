@@ -81,6 +81,11 @@ export function ProjectTaskList({
   const [remoteTasks, setRemoteTasks] = useState<Task[]>([]);
   const [remoteTotal, setRemoteTotal] = useState(0);
   const [remoteLoading, setRemoteLoading] = useState(false);
+  const [remoteFacetCounts, setRemoteFacetCounts] = useState<{
+    statuses: Record<string, number>;
+    workstreams: Record<string, number>;
+    noWorkstream: number;
+  } | null>(null);
   const [taskDocs, setTaskDocs] = useState<Record<string, TaskDocLink[]>>({});
 
   const workstreamById = useMemo(
@@ -89,6 +94,8 @@ export function ProjectTaskList({
   );
 
   const statuses = statusOptions ?? TASK_STATUSES.map((status) => ({ value: status.value, label: status.label }));
+  const statusValuesKey = statuses.map((status) => status.value).join('|');
+  const workstreamIdsKey = workstreams.map((workstream) => workstream.id).join('|');
   const structured = taskLayout !== 'flat';
   const currentTasks = remote ? remoteTasks : tasks;
 
@@ -291,7 +298,90 @@ export function ProjectTaskList({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remote, tasks, projectSlug]);
 
+  // Facet counts for remote lists must cover the whole project/workstream
+  // scope, independent of the currently selected filters and pagination.
+  useEffect(() => {
+    if (!remote || !projectId) {
+      setRemoteFacetCounts(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const base = () => {
+        const query = platform
+          .from('tasks')
+          .select('id', { count: 'exact', head: true })
+          .eq('project_id', projectId)
+          .is('deleted_at', null)
+          .is('archived_at', null);
+        return scopeWorkstreamId ? query.eq('workstream_id', scopeWorkstreamId) : query;
+      };
+      const statusValues = statusValuesKey ? statusValuesKey.split('|') : [];
+      const workstreamIds =
+        showWorkstreamFilter && !scopeWorkstreamId
+          ? workstreamIdsKey.split('|').filter(Boolean)
+          : [];
+
+      const [statusEntries, workstreamEntries, noWorkstream] = await Promise.all([
+        Promise.all(
+          statusValues.map(async (status) => {
+            const result = await base().eq('status', status);
+            return [status, result.count ?? 0] as const;
+          })
+        ),
+        Promise.all(
+          workstreamIds.map(async (workstreamId) => {
+            const result = await base().eq('workstream_id', workstreamId);
+            return [workstreamId, result.count ?? 0] as const;
+          })
+        ),
+        workstreamIds.length
+          ? base()
+              .is('workstream_id', null)
+              .then((result) => result.count ?? 0)
+          : Promise.resolve(0),
+      ]);
+
+      if (cancelled) return;
+      setRemoteFacetCounts({
+        statuses: Object.fromEntries(statusEntries),
+        workstreams: Object.fromEntries(workstreamEntries),
+        noWorkstream,
+      });
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    remote,
+    projectId,
+    scopeWorkstreamId,
+    showWorkstreamFilter,
+    statusValuesKey,
+    workstreamIdsKey,
+    refreshKey,
+  ]);
+
   const workstreamOptions = useMemo(() => {
+    if (remote) {
+      const options: MultiSelectOption[] = workstreams.map((workstream) => ({
+        value: workstream.id,
+        label: workstream.name,
+        hint:
+          remoteFacetCounts === null
+            ? undefined
+            : String(remoteFacetCounts.workstreams[workstream.id] ?? 0),
+      }));
+      if (remoteFacetCounts && remoteFacetCounts.noWorkstream > 0) {
+        options.push({
+          value: '__none__',
+          label: 'No workstream',
+          hint: String(remoteFacetCounts.noWorkstream),
+        });
+      }
+      return options;
+    }
     const counts = new Map<string, number>();
     let withoutWorkstream = 0;
     for (const task of currentTasks) {
@@ -310,15 +400,20 @@ export function ProjectTaskList({
       options.push({ value: '__none__', label: 'No workstream', hint: String(withoutWorkstream) });
     }
     return options;
-  }, [currentTasks, workstreams]);
+  }, [currentTasks, remote, remoteFacetCounts, workstreams]);
 
   const statusSelectOptions = useMemo(
     () =>
-      statuses.map((status) => ({
-        ...status,
-        hint: String(currentTasks.filter((task) => task.status === status.value).length),
-      })),
-    [statuses, currentTasks]
+      statuses.map((status) => {
+        const count = remote
+          ? remoteFacetCounts?.statuses[status.value]
+          : currentTasks.filter((task) => task.status === status.value).length;
+        return {
+          ...status,
+          hint: count === undefined ? undefined : String(count),
+        };
+      }),
+    [remote, remoteFacetCounts, statuses, currentTasks]
   );
 
   const filtered = useMemo(() => {
