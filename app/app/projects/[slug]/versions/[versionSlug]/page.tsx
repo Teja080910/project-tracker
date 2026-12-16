@@ -64,6 +64,7 @@ import {
 import { formatDate, cn, userLabel } from '@/lib/utils';
 import {
   applyMessageFormat,
+  continueMessageListOnEnter,
   getMessageFormatShortcut,
   type MessageFormat,
 } from '@/lib/message-format';
@@ -595,6 +596,33 @@ function VersionDetailContent() {
       e.preventDefault();
       applyTaskCommentFormatting(format);
       return;
+    }
+    if (
+      e.key === 'Enter' &&
+      !e.shiftKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey
+    ) {
+      const el = taskCommentTextareaRef.current;
+      if (el) {
+        const result = continueMessageListOnEnter(
+          taskComment,
+          el.selectionStart ?? taskComment.length,
+          el.selectionEnd ?? taskComment.length
+        );
+        if (result) {
+          e.preventDefault();
+          setTaskComment(result.value);
+          requestAnimationFrame(() => {
+            const current = taskCommentTextareaRef.current;
+            if (!current) return;
+            current.focus();
+            current.setSelectionRange(result.selectionStart, result.selectionEnd);
+          });
+          return;
+        }
+      }
     }
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();

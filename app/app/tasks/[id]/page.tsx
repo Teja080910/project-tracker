@@ -101,6 +101,7 @@ import {
 import { formatDate, formatRelativeTime, cn, userLabel } from '@/lib/utils';
 import {
   applyMessageFormat,
+  continueMessageListOnEnter,
   getMessageFormatShortcut,
   type MessageFormat,
 } from '@/lib/message-format';
@@ -731,6 +732,40 @@ export default function TaskDetailPage() {
     if (!format) return false;
     e.preventDefault();
     applyCommentFormatting(format, value, setValue, ref);
+    return true;
+  };
+
+  const handleCommentListEnter = (
+    e: React.KeyboardEvent,
+    value: string,
+    setValue: (next: string) => void,
+    ref: React.RefObject<HTMLTextAreaElement>
+  ): boolean => {
+    if (
+      e.key !== 'Enter' ||
+      e.shiftKey ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey
+    ) {
+      return false;
+    }
+    const el = ref.current;
+    if (!el) return false;
+    const result = continueMessageListOnEnter(
+      value,
+      el.selectionStart ?? value.length,
+      el.selectionEnd ?? value.length
+    );
+    if (!result) return false;
+    e.preventDefault();
+    setValue(result.value);
+    requestAnimationFrame(() => {
+      const current = ref.current;
+      if (!current) return;
+      current.focus();
+      current.setSelectionRange(result.selectionStart, result.selectionEnd);
+    });
     return true;
   };
 
@@ -2239,7 +2274,12 @@ export default function TaskDetailPage() {
                                     value={editingCommentText}
                                     onChange={(e) => handleMentionChange(e.target.value, 'edit', editCommentTextareaRef, editingCommentText, setEditingCommentText, setEditMentionQuery, setEditMentionIndex, setEditMentionOpen)}
                                     onKeyDown={(e) => {
+                                      if (editMentionOpen) {
+                                        handleMentionKeyDown(e, 'edit', editMentionOpen, editMentionCandidates, editMentionIndex, setEditMentionIndex, setEditMentionOpen, (m) => insertMention(m, 'edit', editCommentTextareaRef, editingCommentText, setEditingCommentText, setEditMentionOpen, setEditMentionQuery), saveCommentEdit);
+                                        return;
+                                      }
                                       if (handleCommentFormatShortcut(e, editingCommentText, setEditingCommentText, editCommentTextareaRef)) return;
+                                      if (handleCommentListEnter(e, editingCommentText, setEditingCommentText, editCommentTextareaRef)) return;
                                       handleMentionKeyDown(e, 'edit', editMentionOpen, editMentionCandidates, editMentionIndex, setEditMentionIndex, setEditMentionOpen, (m) => insertMention(m, 'edit', editCommentTextareaRef, editingCommentText, setEditingCommentText, setEditMentionOpen, setEditMentionQuery), saveCommentEdit);
                                     }}
                                     rows={6}
@@ -2533,7 +2573,12 @@ export default function TaskDetailPage() {
                                                     value={editingCommentText}
                                                     onChange={(e) => handleMentionChange(e.target.value, 'edit', editCommentTextareaRef, editingCommentText, setEditingCommentText, setEditMentionQuery, setEditMentionIndex, setEditMentionOpen)}
                                                     onKeyDown={(e) => {
+                                                      if (editMentionOpen) {
+                                                        handleMentionKeyDown(e, 'edit', editMentionOpen, editMentionCandidates, editMentionIndex, setEditMentionIndex, setEditMentionOpen, (m) => insertMention(m, 'edit', editCommentTextareaRef, editingCommentText, setEditingCommentText, setEditMentionOpen, setEditMentionQuery), saveCommentEdit);
+                                                        return;
+                                                      }
                                                       if (handleCommentFormatShortcut(e, editingCommentText, setEditingCommentText, editCommentTextareaRef)) return;
+                                                      if (handleCommentListEnter(e, editingCommentText, setEditingCommentText, editCommentTextareaRef)) return;
                                                       handleMentionKeyDown(e, 'edit', editMentionOpen, editMentionCandidates, editMentionIndex, setEditMentionIndex, setEditMentionOpen, (m) => insertMention(m, 'edit', editCommentTextareaRef, editingCommentText, setEditingCommentText, setEditMentionOpen, setEditMentionQuery), saveCommentEdit);
                                                     }}
                                                     rows={4}
@@ -2784,7 +2829,12 @@ export default function TaskDetailPage() {
                       value={newComment}
                       onChange={(e) => handleMentionChange(e.target.value, 'comment', commentTextareaRef, newComment, setNewComment, setMentionQuery, setMentionIndex, setMentionOpen)}
                       onKeyDown={(e) => {
+                        if (mentionOpen) {
+                          handleMentionKeyDown(e, 'comment', mentionOpen, mentionCandidates, mentionIndex, setMentionIndex, setMentionOpen, (m) => insertMention(m, 'comment', commentTextareaRef, newComment, setNewComment, setMentionOpen, setMentionQuery), addComment);
+                          return;
+                        }
                         if (handleCommentFormatShortcut(e, newComment, setNewComment, commentTextareaRef)) return;
+                        if (handleCommentListEnter(e, newComment, setNewComment, commentTextareaRef)) return;
                         handleMentionKeyDown(e, 'comment', mentionOpen, mentionCandidates, mentionIndex, setMentionIndex, setMentionOpen, (m) => insertMention(m, 'comment', commentTextareaRef, newComment, setNewComment, setMentionOpen, setMentionQuery), addComment);
                       }}
                       onPaste={handleCommentPaste}

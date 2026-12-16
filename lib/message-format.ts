@@ -98,7 +98,7 @@ function applyLineFormat(
     const nextBlock = updated.join('\n');
     return {
       value: value.slice(0, lineStart) + nextBlock + value.slice(lineEnd),
-      selectionStart: lineStart,
+      selectionStart: lineStart + nextBlock.length,
       selectionEnd: lineStart + nextBlock.length,
     };
   }
@@ -116,7 +116,7 @@ function applyLineFormat(
   const nextBlock = updated.join('\n');
   return {
     value: value.slice(0, lineStart) + nextBlock + value.slice(lineEnd),
-    selectionStart: lineStart,
+    selectionStart: lineStart + nextBlock.length,
     selectionEnd: lineStart + nextBlock.length,
   };
 }
@@ -187,4 +187,75 @@ export function getMessageFormatShortcut(event: {
   if (event.shiftKey && (key === '7' || event.code === 'Digit7')) return 'numberedList';
   if (event.shiftKey && (key === '8' || event.code === 'Digit8')) return 'bulletList';
   return null;
+}
+
+/**
+ * Slack-style list continuation on Enter.
+ * Returns null when the current line is not a list item so the browser keeps
+ * its normal newline behaviour.
+ */
+export function continueMessageListOnEnter(
+  value: string,
+  selectionStart: number,
+  selectionEnd: number
+): MessageFormatResult | null {
+  if (selectionStart !== selectionEnd) return null;
+  const caret = selectionStart;
+  const lineStart = value.lastIndexOf('\n', Math.max(0, caret - 1)) + 1;
+  const lineEndIndex = value.indexOf('\n', caret);
+  const lineEnd = lineEndIndex === -1 ? value.length : lineEndIndex;
+  // Only continue when the caret is at the end of the line.
+  if (caret !== lineEnd) return null;
+
+  const line = value.slice(lineStart, lineEnd);
+  const match = line.match(/^(\s*)([-*]|\d+\.)\s+(.*)$/);
+  if (!match) return null;
+
+  const indent = match[1] ?? '';
+  const marker = match[2] ?? '-';
+  const content = match[3] ?? '';
+
+  // Enter on an empty item exits the list instead of adding another marker.
+  if (content.trim().length === 0) {
+    return {
+      value: value.slice(0, lineStart) + value.slice(lineEnd),
+      selectionStart: lineStart,
+      selectionEnd: lineStart,
+    };
+  }
+
+  const ordered = /^\d+\.$/.test(marker);
+  const nextNumber = ordered ? Number.parseInt(marker, 10) + 1 : null;
+  const nextMarker = ordered ? `${nextNumber}.` : marker;
+  const insert = `\n${indent}${nextMarker} `;
+  let nextValue = value.slice(0, lineEnd) + insert + value.slice(lineEnd);
+
+  // Renumber consecutive following ordered items (1., 2. -> 2., 3.) like Slack.
+  if (ordered) {
+    const tail = value.slice(lineEnd);
+    if (tail.startsWith('\n')) {
+      const following = tail.slice(1).split('\n');
+      let changed = false;
+      for (let index = 0; index < following.length; index += 1) {
+        const lineMatch = following[index]!.match(/^(\s*)(\d+)\.\s+/);
+        if (!lineMatch || lineMatch[1] !== indent) break;
+        following[index] = following[index]!.replace(
+          /^(\s*)(\d+)\.\s+/,
+          (_all, spacing: string, number: string) =>
+            `${spacing}${Number.parseInt(number, 10) + 1}. `
+        );
+        changed = true;
+      }
+      if (changed) {
+        nextValue = value.slice(0, lineEnd) + insert + '\n' + following.join('\n');
+      }
+    }
+  }
+
+  const nextCaret = lineEnd + insert.length;
+  return {
+    value: nextValue,
+    selectionStart: nextCaret,
+    selectionEnd: nextCaret,
+  };
 }
