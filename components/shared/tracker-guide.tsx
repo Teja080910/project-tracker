@@ -266,8 +266,8 @@ export function TrackerGuide() {
               before deleting it. Delete asks for confirmation only.
             </div>
             <div className="rounded-lg border border-border/60 bg-secondary/30 px-3 py-2 text-xs text-muted-foreground sm:col-span-2">
-              <span className="font-medium text-foreground">Private task:</span> only the reporter, assignee and
-              Super Admins can see or open it. Turn it on in the task sidebar.
+              <span className="font-medium text-foreground">Private task:</span> only the reporter, assignee, CC
+              recipients and Super Admins can see or open it. Turn it on in the task sidebar.
             </div>
           </div>
         </CardContent>

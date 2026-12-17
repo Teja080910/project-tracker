@@ -3483,7 +3483,7 @@ export default function TaskDetailPage() {
                 <div className="min-w-0">
                   <label className="text-xs font-medium">Private task</label>
                   <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    Only the reporter, owner and super admins can see or open this task.
+                    Only the reporter, owner, CC recipients and super admins can see or open this task.
                   </p>
                 </div>
                 <Switch
