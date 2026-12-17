@@ -2210,7 +2210,7 @@ export default function TaskDetailPage() {
                       }, {});
                     const hasMultipleAttachments = commentAttachments.length > 1;
                     return (
-                      <div key={comment.id} className={`flex gap-2.5 ${isMine ? 'flex-row-reverse' : ''}`}>
+                      <div key={comment.id} className={`flex min-w-0 gap-2.5 ${isMine ? 'flex-row-reverse' : ''}`}>
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <span className="shrink-0 mt-0.5 cursor-default">
@@ -2223,7 +2223,7 @@ export default function TaskDetailPage() {
                         </Tooltip>
                         <div className={`${isEditingThis ? 'flex-1 max-w-full' : 'max-w-[80%]'} min-w-0 ${isMine ? 'items-end' : 'items-start'} flex flex-col`}>
                           <div
-                            className={`rounded-2xl px-4 py-3 text-[15px] leading-relaxed break-words whitespace-pre-wrap ${
+                            className={`max-w-full min-w-0 rounded-2xl px-4 py-3 text-[15px] leading-relaxed break-words whitespace-pre-wrap [overflow-wrap:anywhere] ${
                               isMine
                                 ? 'bg-primary text-primary-foreground rounded-tr-sm [&_*]:selection:bg-white [&_*]:selection:text-primary selection:bg-white selection:text-primary'
                                 : 'bg-secondary/70 text-foreground rounded-tl-sm'
@@ -2681,7 +2681,7 @@ export default function TaskDetailPage() {
                                             ) : (
                                             <div
                                               className={cn(
-                                                'rounded-xl px-3.5 py-2.5 text-[15px] leading-relaxed break-words whitespace-pre-wrap',
+                                                'max-w-full min-w-0 rounded-xl px-3.5 py-2.5 text-[15px] leading-relaxed break-words whitespace-pre-wrap [overflow-wrap:anywhere]',
                                                 replyIsMine
                                                   ? 'rounded-tr-sm bg-primary text-primary-foreground'
                                                   : 'rounded-tl-sm bg-secondary/70 text-foreground'

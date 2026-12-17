@@ -357,7 +357,7 @@ export function FormattedMessage({
   }
 
   return (
-    <div className={cn('space-y-1.5 break-words whitespace-normal', className)}>
+    <div className={cn('min-w-0 max-w-full space-y-1.5 break-words whitespace-normal [overflow-wrap:anywhere]', className)}>
       {blocks.length > 0 ? blocks : <p className="opacity-70"> </p>}
     </div>
   );
