@@ -37,12 +37,14 @@ import {
 import { ThemeToggle } from '@/components/shared/theme-toggle';
 import { UserAvatar } from '@/components/shared/user-avatar';
 import { PriorityBadge } from '@/components/shared/badges';
+import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/lib/auth-context';
 import { platform } from '@/lib/platform/client';
 import { formatRelativeTime, cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import Link from 'next/link';
 import type { Notification } from '@/lib/types';
+import { groupNotifications, type NotificationGroup } from '@/lib/notification-groups';
 import { APP_NAME, APP_LOGO_URL, APP_INITIAL } from '@/lib/app-config';
 import { usePermissions } from '@/lib/use-permissions';
 
@@ -88,7 +90,7 @@ export function Topbar() {
       .select('*, actor:profiles!actor_id(*), project:projects(*)')
       .eq('user_id', profile.id)
       .order('created_at', { ascending: false })
-      .limit(10);
+      .limit(50);
     if (data) setNotifications(data as unknown as Notification[]);
     await fetchUnreadCount();
   }, [profile, fetchUnreadCount]);
@@ -130,7 +132,7 @@ export function Topbar() {
           const { data: project } = await platform.from('projects').select('*').eq('id', n.project_id ?? '').maybeSingle();
           setNotifications((prev) => {
             if (prev.some((x) => x.id === n.id)) return prev;
-            return [{ ...n, actor: (actor as never) ?? null, project: (project as never) ?? null }, ...prev].slice(0, 10);
+            return [{ ...n, actor: (actor as never) ?? null, project: (project as never) ?? null }, ...prev].slice(0, 50);
           });
           scheduleUnreadRefresh();
         }
@@ -207,20 +209,26 @@ export function Topbar() {
     setUnreadCount(0);
   };
 
-  const markRead = async (id: string) => {
+  const markRead = async (group: NotificationGroup) => {
     if (!profile) return;
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
-    setUnreadCount((c) => Math.max(0, c - 1));
+    const ids = group.items.filter((item) => !item.read).map((item) => item.id);
+    if (!ids.length) return;
+    setNotifications((prev) =>
+      prev.map((n) => (ids.includes(n.id) ? { ...n, read: true } : n))
+    );
+    setUnreadCount((c) => Math.max(0, c - ids.length));
     const { error } = await platform
       .from('notifications')
       .update({ read: true })
-      .eq('id', id)
+      .in('id', ids)
       .eq('user_id', profile.id);
     if (error) {
       toast.error(error.message);
       void fetchNotifications();
     }
   };
+
+  const groupedNotifications = groupNotifications(notifications).slice(0, 8);
 
   const handleSignOut = async () => {
     await signOut();
@@ -358,32 +366,40 @@ export function Topbar() {
               )}
             </div>
             <DropdownMenuSeparator />
-            {notifications.length === 0 ? (
+            {groupedNotifications.length === 0 ? (
               <div className="px-2 py-8 text-center text-sm text-muted-foreground">
                 <Bell className="h-8 w-8 mx-auto mb-2 text-muted-foreground/30" />
                 You&apos;re all caught up!
               </div>
             ) : (
-              notifications.map((n: any) => (
+              groupedNotifications.map((group) => (
                 <Link
-                  key={n.id}
-                  href={n.link ?? '#'}
+                  key={group.key}
+                  href={group.link ?? '#'}
                   onClick={(e) => {
-                    if (!n.read && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) void markRead(n.id);
+                    if (!group.allRead && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) void markRead(group);
                   }}
                   className="block px-2 py-2 rounded-lg hover:bg-accent transition-colors duration-150"
                 >
                   <div className="flex items-start gap-2.5">
-                    {!n.read && <span className="mt-1.5 h-2 w-2 rounded-full bg-primary shrink-0" />}
-                    <div className={cn('min-w-0 flex-1', n.read && 'ml-4')}>
+                    {!group.allRead && <span className="mt-1.5 h-2 w-2 rounded-full bg-primary shrink-0" />}
+                    <div className={cn('min-w-0 flex-1', group.allRead && 'ml-4')}>
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <p className="text-sm font-medium truncate">{n.title}</p>
-                        {n.priority && (
-                          <PriorityBadge priority={n.priority} className="text-[9px] px-1 py-0 shrink-0" />
+                        <p className="text-sm font-medium truncate">{group.title}</p>
+                        {group.count > 1 && (
+                          <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[9px]">
+                            {group.count}
+                          </Badge>
+                        )}
+                        {group.priority && (
+                          <PriorityBadge priority={group.priority} className="text-[9px] px-1 py-0 shrink-0" />
                         )}
                       </div>
-                      {n.body && <p className="text-xs text-muted-foreground truncate mt-0.5">{n.body}</p>}
-                      <p className="text-[10px] text-muted-foreground/60 mt-1">{formatRelativeTime(n.created_at)}</p>
+                      {group.latest.body && <p className="text-xs text-muted-foreground truncate mt-0.5">{group.latest.body}</p>}
+                      <p className="text-[10px] text-muted-foreground/60 mt-1">
+                        {group.count > 1 ? `${group.count} updates · ` : ''}
+                        {formatRelativeTime(group.created_at)}
+                      </p>
                     </div>
                   </div>
                 </Link>

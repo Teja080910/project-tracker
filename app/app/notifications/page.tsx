@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Bell, CheckCheck, CheckCircle2, Trash2, FolderKanban, Sparkles, MessageSquare, UserPlus, Tag, AlertCircle, Search } from 'lucide-react';
+import { Bell, CheckCheck, CheckCircle2, ChevronDown, ChevronUp, Trash2, FolderKanban, Sparkles, MessageSquare, UserPlus, Tag, AlertCircle, Search } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -25,6 +25,7 @@ import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
 import { formatRelativeTime } from '@/lib/utils';
 import { toast } from 'sonner';
+import { groupNotifications, type NotificationGroup } from '@/lib/notification-groups';
 import type { Notification } from '@/lib/types';
 
 const TYPE_META: Record<string, { icon: typeof Bell; color: string }> = {
@@ -54,8 +55,9 @@ function NotificationsContent() {
   const PAGE_SIZE = 10;
   const pageParam = Number(searchParams.get('page') ?? '1');
   const page = Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1;
-  const [deleteTarget, setDeleteTarget] = useState<Notification | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<NotificationGroup | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [priorityFilter, setPriorityFilter] = useState<string>(() => searchParams.get('priority') ?? 'all');
   const [typeFilter, setTypeFilter] = useState<string>(() => searchParams.get('type') ?? 'all');
   const [readFilter, setReadFilter] = useState<string>(() => searchParams.get('read') ?? 'all');
@@ -151,57 +153,72 @@ function NotificationsContent() {
     toast.success('All marked as read');
   };
 
-  const markRead = async (id: string) => {
+  const markRead = async (group: NotificationGroup) => {
     if (!user) return;
-    await platform.from('notifications').update({ read: true }).eq('id', id).eq('user_id', user.id);
-    fetchNotifications();
+    const ids = group.items.filter((item) => !item.read).map((item) => item.id);
+    if (!ids.length) return;
+    await platform
+      .from('notifications')
+      .update({ read: true })
+      .in('id', ids)
+      .eq('user_id', user.id);
+    await fetchNotifications();
   };
 
-  const markReviewed = async (id: string) => {
+  const markReviewed = async (group: NotificationGroup) => {
     if (!user) return;
-    await platform.from('notifications').update({ read: true, reviewed: true }).eq('id', id).eq('user_id', user.id);
-    fetchNotifications();
-    toast.success('Marked as reviewed');
+    const ids = group.items.filter((item) => !item.reviewed).map((item) => item.id);
+    if (!ids.length) return;
+    await platform
+      .from('notifications')
+      .update({ read: true, reviewed: true })
+      .in('id', ids)
+      .eq('user_id', user.id);
+    await fetchNotifications();
+    toast.success(group.count > 1 ? `Marked ${group.count} updates as reviewed` : 'Marked as reviewed');
   };
 
-  const deleteNotification = async (id: string) => {
-    if (!user) return;
-    await platform.from('notifications').delete().eq('id', id).eq('user_id', user.id);
-    fetchNotifications();
+  const deleteGroup = async (group: NotificationGroup) => {
+    if (!user) return false;
+    const ids = group.items.map((item) => item.id);
+    const { error } = await platform
+      .from('notifications')
+      .delete()
+      .in('id', ids)
+      .eq('user_id', user.id);
+    if (error) {
+      toast.error(error.message);
+      return false;
+    }
+    await fetchNotifications();
+    return true;
   };
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
-    if (!deleteTarget.reviewed) {
-      toast.error('Mark the notification as Reviewed before deleting');
+    if (!deleteTarget.allReviewed) {
+      toast.error('Mark all updates in this thread as Reviewed before deleting');
       return;
     }
     setDeleteLoading(true);
-    await deleteNotification(deleteTarget.id);
+    const deleted = await deleteGroup(deleteTarget);
     setDeleteLoading(false);
-    setDeleteTarget(null);
+    if (deleted) setDeleteTarget(null);
   };
 
-  const totalPages = Math.max(1, Math.ceil(notifications.length / PAGE_SIZE));
-  useEffect(() => {
-    if (!loading && page > totalPages) setPageInUrl(1, true);
-  }, [loading, page, totalPages, setPageInUrl]);
+  const toggleGroupExpanded = (key: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
-  if (loading) {
-    return (
-      <div className="space-y-6">
-        <Skeleton className="h-8 w-32" />
-        <div className="space-y-2">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-16" />
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  const unreadCount = notifications.filter((n: any) => !n.read).length;
-  const filtered = notifications.filter((n: any) => {
+  const groupedNotifications = groupNotifications(notifications);
+  const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadGroupCount = groupedNotifications.filter((group) => group.unreadCount > 0).length;
+  const filtered = notifications.filter((n) => {
     if (priorityFilter !== 'all' && n.priority !== priorityFilter) return false;
     if (typeFilter !== 'all' && n.type !== typeFilter) return false;
     if (readFilter === 'unread' && n.read) return false;
@@ -224,7 +241,26 @@ function NotificationsContent() {
     }
     return true;
   });
-  const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const filteredGroups = groupNotifications(filtered);
+  const totalPages = Math.max(1, Math.ceil(filteredGroups.length / PAGE_SIZE));
+  useEffect(() => {
+    if (!loading && page > totalPages) setPageInUrl(1, true);
+  }, [loading, page, totalPages, setPageInUrl]);
+
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <Skeleton className="h-8 w-32" />
+        <div className="space-y-2">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Skeleton key={i} className="h-16" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const pageItems = filteredGroups.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const priorityOptions = ['all', 'low', 'medium', 'high', 'critical'];
   const typeOptions = ['all', 'mention', 'comment_added', 'task_assigned', 'cc_added', 'status_changed', 'member_added', 'welcome'];
@@ -247,7 +283,7 @@ function NotificationsContent() {
                   : 'transition-colors hover:text-foreground'
               }
             >
-              <span className="font-semibold text-foreground">{notifications.length}</span> total
+              <span className="font-semibold text-foreground">{groupedNotifications.length}</span> total
             </button>
             <span>·</span>
             <button
@@ -262,7 +298,7 @@ function NotificationsContent() {
                   : 'transition-colors hover:text-foreground'
               }
             >
-              <span className="font-semibold">{unreadCount}</span> unread
+              <span className="font-semibold">{unreadGroupCount}</span> unread
             </button>
           </div>
         </div>
@@ -358,7 +394,7 @@ function NotificationsContent() {
         )}
       </div>
 
-      {filtered.length === 0 ? (
+      {filteredGroups.length === 0 ? (
         <Card>
           <CardContent className="py-6">
             <EmptyState
@@ -374,72 +410,130 @@ function NotificationsContent() {
         </Card>
       ) : (
         <div className="space-y-2">
-          {pageItems.map((n, i) => {
-            const meta = TYPE_META[n.type] ?? { icon: Bell, color: 'text-muted-foreground bg-secondary' };
+          {pageItems.map((group, i) => {
+            const latest = group.latest;
+            const meta = TYPE_META[latest.type] ?? { icon: Bell, color: 'text-muted-foreground bg-secondary' };
             const Icon = meta.icon;
+            const isExpanded = expandedGroups.has(group.key);
             return (
               <div
-                key={n.id}
+                key={group.key}
                 className={`flex flex-wrap items-start gap-3 px-4 py-3 rounded-lg border transition-all duration-200 hover:shadow-soft animate-fade-in-up stagger-${Math.min(i + 1, 7)} ${
-                  n.read ? 'border-border bg-transparent hover:bg-secondary/30' : 'border-border bg-secondary/30 hover:bg-secondary/50'
+                  group.allRead ? 'border-border bg-transparent hover:bg-secondary/30' : 'border-border bg-secondary/30 hover:bg-secondary/50'
                 }`}
               >
-                {!n.read && <span className="mt-1.5 h-2 w-2 rounded-full bg-blue-500 shrink-0 animate-pulse-glow" />}
+                {!group.allRead && <span className="mt-1.5 h-2 w-2 rounded-full bg-blue-500 shrink-0 animate-pulse-glow" />}
                 <div className={`flex h-9 w-9 items-center justify-center rounded-lg shrink-0 ${meta.color}`}>
                   <Icon className="h-4 w-4" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <p className="text-sm font-medium">{n.title}</p>
-                    {n.priority && (
-                      <PriorityBadge priority={n.priority} className="text-[10px] px-1.5 py-0" />
+                    <p className="text-sm font-medium">{group.title}</p>
+                    {group.count > 1 && (
+                      <Badge variant="secondary" className="text-[10px]">
+                        {group.count} updates
+                      </Badge>
                     )}
-                    {n.reviewed && (
+                    {group.priority && (
+                      <PriorityBadge priority={group.priority} className="text-[10px] px-1.5 py-0" />
+                    )}
+                    {group.allReviewed && (
                       <Badge variant="secondary" className="text-[10px]">Reviewed</Badge>
                     )}
                   </div>
-                  {n.body && <p className="text-xs text-muted-foreground mt-0.5">{n.body}</p>}
-                  <div className="flex items-center gap-2 mt-1.5 text-[11px] text-muted-foreground">
-                    {n.actor && (
+                  {latest.body && <p className="text-xs text-muted-foreground mt-0.5 break-words">{latest.body}</p>}
+                  <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[11px] text-muted-foreground">
+                    {group.actors.length > 0 && (
                       <span className="flex items-center gap-1 min-w-0">
-                        <UserAvatar profile={n.actor} className="h-4 w-4" />
-                        <span className="truncate">{n.actor.full_name ?? n.actor.email}</span>
+                        <span className="flex -space-x-1">
+                          {group.actors.slice(0, 2).map((actor) => (
+                            <UserAvatar key={actor.id} profile={actor} className="h-4 w-4 ring-1 ring-background" />
+                          ))}
+                        </span>
+                        <span className="truncate">
+                          {group.actors.map((actor) => actor.full_name ?? actor.email).join(', ')}
+                        </span>
                       </span>
                     )}
-                    {n.project && (
+                    {group.project && (
                       <span className="flex items-center gap-1 min-w-0">
                         <FolderKanban className="h-3 w-3 shrink-0" />
-                        <span className="truncate">{n.project.name}</span>
+                        <span className="truncate">{group.project.name}</span>
                       </span>
                     )}
-                    <span>{formatRelativeTime(n.created_at)}</span>
+                    <span>{formatRelativeTime(group.created_at)}</span>
+                    {group.count > 1 && group.unreadCount > 0 && group.unreadCount < group.count && (
+                      <span>· {group.unreadCount} unread</span>
+                    )}
                   </div>
+                  {group.count > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => toggleGroupExpanded(group.key)}
+                      className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                    >
+                      {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                      {isExpanded ? 'Hide updates' : `Show all ${group.count} updates`}
+                    </button>
+                  )}
+                  {group.count > 1 && isExpanded && (
+                    <div className="mt-3 space-y-2.5 border-t border-border/60 pt-3">
+                      {group.items.map((item) => {
+                        const itemMeta = TYPE_META[item.type] ?? { icon: Bell, color: 'text-muted-foreground bg-secondary' };
+                        const ItemIcon = itemMeta.icon;
+                        return (
+                          <div key={item.id} className="flex items-start gap-2.5">
+                            <div className={`flex h-7 w-7 items-center justify-center rounded-md shrink-0 ${itemMeta.color}`}>
+                              <ItemIcon className="h-3.5 w-3.5" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <p className="text-xs font-medium">{item.title}</p>
+                                {!item.read && <span className="h-1.5 w-1.5 rounded-full bg-blue-500 shrink-0" />}
+                                {item.reviewed && <Badge variant="secondary" className="text-[10px]">Reviewed</Badge>}
+                              </div>
+                              {item.body && <p className="text-xs text-muted-foreground mt-0.5 break-words">{item.body}</p>}
+                              <div className="flex items-center gap-2 mt-1 text-[11px] text-muted-foreground">
+                                {item.actor && (
+                                  <span className="flex items-center gap-1 min-w-0">
+                                    <UserAvatar profile={item.actor} className="h-3.5 w-3.5" />
+                                    <span className="truncate">{item.actor.full_name ?? item.actor.email}</span>
+                                  </span>
+                                )}
+                                <span>{formatRelativeTime(item.created_at)}</span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
                 <div className="flex w-full items-center justify-end gap-1 pl-12 sm:w-auto sm:shrink-0 sm:pl-0">
-                  {n.link && (
+                  {group.link && (
                     <Button asChild variant="ghost" size="sm" className="h-8 text-xs">
                       <Link
-                        href={n.link}
+                        href={group.link}
                         onClick={(e) => {
                           if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                          if (!n.read) markRead(n.id);
+                          if (!group.allRead) void markRead(group);
                         }}
                       >
                         View
                       </Link>
                     </Button>
                   )}
-                  {!n.read && (
-                    <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => markRead(n.id)}>
+                  {!group.allRead && (
+                    <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => markRead(group)} title="Mark thread read">
                       <CheckCheck className="h-3.5 w-3.5" />
                     </Button>
                   )}
-                  {!n.reviewed && (
+                  {!group.allReviewed && (
                     <Button
                       variant="outline"
                       size="sm"
                       className="h-8 text-xs"
-                      onClick={() => markReviewed(n.id)}
+                      onClick={() => markReviewed(group)}
                     >
                       <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
                       Reviewed
@@ -449,9 +543,9 @@ function NotificationsContent() {
                     variant="ghost"
                     size="icon"
                     className="h-8 w-8 text-muted-foreground hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40"
-                    disabled={!n.reviewed}
-                    title={n.reviewed ? 'Delete notification' : 'Mark as Reviewed before deleting'}
-                    onClick={() => setDeleteTarget(n)}
+                    disabled={!group.allReviewed}
+                    title={group.allReviewed ? 'Delete thread' : 'Mark all updates as Reviewed before deleting'}
+                    onClick={() => setDeleteTarget(group)}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
@@ -464,7 +558,7 @@ function NotificationsContent() {
       <PaginationControls
         page={page}
         pageSize={PAGE_SIZE}
-        total={filtered.length}
+        total={filteredGroups.length}
         onPageChange={setPageInUrl}
       />
 
@@ -472,8 +566,12 @@ function NotificationsContent() {
       <ConfirmDeleteDialog
         open={!!deleteTarget}
         onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
-        title="Delete Notification"
-        description={`Delete "${deleteTarget?.title}"? This cannot be undone.`}
+        title="Delete Notifications"
+        description={
+          deleteTarget
+            ? `Delete ${deleteTarget.count} notification${deleteTarget.count === 1 ? '' : 's'} for "${deleteTarget.title}"? This cannot be undone.`
+            : ''
+        }
         requireText={false}
         onConfirm={confirmDelete}
         loading={deleteLoading}
