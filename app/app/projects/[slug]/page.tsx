@@ -4,7 +4,6 @@ import { useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
-  FolderKanban,
   Users,
   Layers3,
   Calendar,
@@ -37,7 +36,6 @@ import {
   DialogFooter,
   DialogClose,
 } from '@/components/ui/dialog';
-import { BackButton } from '@/components/shared/back-button';
 import { DatePicker } from '@/components/shared/date-picker';
 import { MultiSelect } from '@/components/shared/multi-select';
 import { ProjectTaskList } from '@/components/shared/project-task-list';
@@ -50,7 +48,6 @@ import {
   TASK_PRIORITIES,
   TASK_TYPES,
   getProjectKindLabel,
-  getProjectStatusMeta,
   getTaskStatusLabelForWorkstream,
   getWorkflowTemplateForKind,
   getWorkstreamKindLabel,
@@ -528,7 +525,6 @@ export default function ProjectDetailPage() {
     );
   }
 
-  const statusMeta = getProjectStatusMeta(project.status);
   const workstreamKindById = new Map(workstreams.map((stream) => [stream.id, stream.kind_key]));
   const taskMilestoneOptions = milestones.filter(
     (milestone) => taskWorkstreamId !== 'none' && milestone.workstream_id === taskWorkstreamId
@@ -553,16 +549,6 @@ export default function ProjectDetailPage() {
   if (!hasAccess) {
     return (
       <div className="space-y-6">
-        <div className="flex flex-wrap items-start gap-2 animate-fade-in-up sm:items-center sm:gap-3">
-          <BackButton fallbackHref={project.team?.slug ? `/app/teams/${project.team.slug}` : '/app/teams'} />
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <FolderKanban className="h-[18px] w-[18px]" />
-            </div>
-            <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl">{project.name}</h1>
-            <Badge variant="outline" className="text-xs">{statusMeta.label}</Badge>
-          </div>
-        </div>
         <Card className="animate-fade-in-up">
           <CardContent className="flex flex-col items-center gap-4 py-14 text-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-full bg-amber-500/10 text-amber-500">
