@@ -645,6 +645,26 @@ export const platform = {
     },
   },
 
+  commentAuthors: {
+    async forTask(taskId: string): Promise<{
+      data: Array<{ id: string; full_name: string | null; avatar_url: string | null }>;
+      error: QueryError | null;
+    }> {
+      const response = await apiFetch(
+        `/api/pt/tasks/${encodeURIComponent(taskId)}/comment-authors`
+      );
+      const body = await response.json().catch(() => null);
+      if (!response.ok) return { data: [], error: toError(response, body) };
+      return {
+        data:
+          (body as {
+            authors?: Array<{ id: string; full_name: string | null; avatar_url: string | null }>;
+          } | null)?.authors ?? [],
+        error: null,
+      };
+    },
+  },
+
   channel(name: string): Channel {
     const channel = new Channel(name);
     channels.add(channel);

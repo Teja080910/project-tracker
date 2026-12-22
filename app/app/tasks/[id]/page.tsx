@@ -427,8 +427,21 @@ export default function TaskDetailPage() {
     );
 
     const commentRows = (commentsRes.data as unknown as Comment[]) ?? [];
-    setComments(commentRows);
-    const commentIds = commentRows.map((c: any) => c.id);
+    let hydratedCommentRows = commentRows;
+    if (commentRows.some((comment) => !comment.profile)) {
+      const { data: authors } = await platform.commentAuthors.forTask(resolvedTaskId);
+      const authorsById = new Map((authors ?? []).map((author) => [author.id, author]));
+      hydratedCommentRows = commentRows.map((comment) =>
+        comment.profile
+          ? comment
+          : {
+              ...comment,
+              profile: (authorsById.get(comment.user_id) as unknown as Profile) ?? undefined,
+            }
+      );
+    }
+    setComments(hydratedCommentRows);
+    const commentIds = hydratedCommentRows.map((c: any) => c.id);
     if (commentIds.length > 0) {
       const { data: reactionRows } = await platform
         .from('comment_reactions')
@@ -492,9 +505,14 @@ export default function TaskDetailPage() {
             .select('*')
             .eq('id', userId ?? '')
             .maybeSingle();
+          let author = (profileData as Profile | null) ?? null;
+          if (!author && userId) {
+            const { data: authors } = await platform.commentAuthors.forTask(taskId);
+            author = (authors.find((item) => item.id === userId) as unknown as Profile) ?? null;
+          }
           setComments((prev) => {
             if (prev.some((c: any) => c.id === newComment.id)) return prev;
-            return [...prev, { ...newComment, profile: (profileData as Profile) ?? undefined }];
+            return [...prev, { ...newComment, profile: author ?? undefined }];
           });
         }
       )
