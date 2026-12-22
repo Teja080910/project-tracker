@@ -18,12 +18,23 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
 
   const [project, setProject] = useState<Project | null>(null);
   const [loading, setLoading] = useState(true);
+  const [hasAccess, setHasAccess] = useState(false);
 
   const loadProject = useCallback(async () => {
     if (!user) return;
     setLoading(true);
     const { data } = await platform.from('projects').select('*, team:teams(*)').eq('slug', projectSlug).maybeSingle();
-    setProject((data as Project | null) ?? null);
+    const projectRow = (data as Project | null) ?? null;
+    setProject(projectRow);
+    if (projectRow) {
+      const { data: permissions } = await platform.permissions.forScope({
+        scope: 'project',
+        id: projectRow.id,
+      });
+      setHasAccess((permissions ?? []).includes('project.view'));
+    } else {
+      setHasAccess(false);
+    }
     setLoading(false);
   }, [user, projectSlug]);
 
@@ -60,7 +71,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
         </div>
       </div>
 
-      <ProjectTabs slug={projectSlug} />
+      {!loading && project && hasAccess && <ProjectTabs slug={projectSlug} />}
 
       {children}
     </div>
