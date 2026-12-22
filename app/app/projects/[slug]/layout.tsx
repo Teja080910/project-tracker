@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, usePathname, useRouter } from 'next/navigation';
 import { FolderKanban } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -13,7 +13,11 @@ import type { Project } from '@/lib/types';
 
 export default function ProjectLayout({ children }: { children: React.ReactNode }) {
   const params = useParams();
+  const router = useRouter();
+  const pathname = usePathname();
   const projectSlug = params.slug as string;
+  const projectBasePath = `/app/projects/${projectSlug}`;
+  const isProjectRoot = (pathname ?? '').replace(/\/$/, '') === projectBasePath;
   const { user } = useAuth();
 
   const [project, setProject] = useState<Project | null>(null);
@@ -41,6 +45,15 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
   useEffect(() => {
     void loadProject();
   }, [loadProject]);
+
+  // Sub-routes must not render for users without project access. Send them
+  // back to the project overview, which owns the request-access screen.
+  useEffect(() => {
+    if (loading || !project || hasAccess || isProjectRoot) return;
+    router.replace(projectBasePath);
+  }, [loading, project, hasAccess, isProjectRoot, router, projectBasePath]);
+
+  const blockSubroute = !isProjectRoot && (loading || !project || !hasAccess);
 
   return (
     <div className="space-y-6">
@@ -73,7 +86,11 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
 
       {!loading && project && hasAccess && <ProjectTabs slug={projectSlug} />}
 
-      {children}
+      {blockSubroute ? (
+        loading ? <Skeleton className="h-64" /> : null
+      ) : (
+        children
+      )}
     </div>
   );
 }
