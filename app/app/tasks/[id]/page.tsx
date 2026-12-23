@@ -73,6 +73,7 @@ import {
   Plus,
   FileText,
   Lock,
+  GitBranchPlus,
 } from 'lucide-react';
 import { BackButton } from '@/components/shared/back-button';
 import { UserAvatar } from '@/components/shared/user-avatar';
@@ -205,6 +206,8 @@ export default function TaskDetailPage() {
   const [subtaskDueDate, setSubtaskDueDate] = useState('');
   const [subtaskCreating, setSubtaskCreating] = useState(false);
   const [subtaskFormOpen, setSubtaskFormOpen] = useState(false);
+  const [subtaskSourceComment, setSubtaskSourceComment] = useState<Comment | null>(null);
+  const [subtaskRemoveSource, setSubtaskRemoveSource] = useState(false);
   const [subtaskSearch, setSubtaskSearch] = useState('');
   const [subtaskStatusFilters, setSubtaskStatusFilters] = useState<string[]>([]);
   const [subtaskTypeFilters, setSubtaskTypeFilters] = useState<string[]>([]);
@@ -1569,9 +1572,42 @@ export default function TaskDetailPage() {
     router.replace(`${base}?tab=${next}`, { scroll: false });
   };
 
-  const openSubtaskDialog = () => {
-    setSubtaskTitle('');
-    setSubtaskComment('');
+  const subtaskTitleFromMessage = (message: string) => {
+    const firstLine =
+      message
+        .split('\n')
+        .map((line) => line.trim())
+        .find(Boolean) ?? '';
+    if (!firstLine || firstLine.toLowerCase() === 'attachment') {
+      return 'Subtask from chat message';
+    }
+    const cleaned = firstLine
+      .replace(/^[-*]\s+/, '')
+      .replace(/^\d+\.\s+/, '')
+      .replace(/[*_~`>#]/g, '')
+      .trim();
+    if (!cleaned) return 'Subtask from chat message';
+    return cleaned.length > 120 ? `${cleaned.slice(0, 117)}...` : cleaned;
+  };
+
+  const openSubtaskDialog = (sourceComment?: Comment) => {
+    if (sourceComment) {
+      const messageText = sourceComment.message.trim() === ' ' ? '' : sourceComment.message;
+      const hasReplies = comments.some((item) => item.parent_id === sourceComment.id);
+      const canRemove =
+        !commentsLocked &&
+        !hasReplies &&
+        (sourceComment.user_id === user?.id || can('task.comment.moderate'));
+      setSubtaskSourceComment(sourceComment);
+      setSubtaskTitle(subtaskTitleFromMessage(messageText));
+      setSubtaskComment(messageText);
+      setSubtaskRemoveSource(canRemove);
+    } else {
+      setSubtaskSourceComment(null);
+      setSubtaskTitle('');
+      setSubtaskComment('');
+      setSubtaskRemoveSource(false);
+    }
     clearSubtaskFiles();
     setSubtaskType('task');
     setSubtaskPriority(task?.priority ?? 'medium');
@@ -1617,35 +1653,47 @@ export default function TaskDetailPage() {
       );
     }
 
+    let removedSource = false;
     try {
       const commentText = subtaskComment.trim();
       const files = subtaskFiles.map((attachment) => attachment.file);
-      if (commentText || files.length > 0) {
-        const uploaded: { path: string; type: string | null; name: string }[] = [];
-        for (const file of files) {
-          const ext = file.name.split('.').pop() ?? 'png';
-          const fileType = file.type || null;
-          const storageName = `${task.project_id}/${created.id}/comments/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-          const { error: uploadError } = await platform.storage
-            .from('task-screenshots')
-            .upload(storageName, file, {
-              contentType: fileType ?? undefined,
-              cacheControl: '3600',
-            });
-          if (uploadError) throw uploadError;
-          uploaded.push({ path: storageName, type: fileType, name: file.name });
-        }
-        const singleAttachment = uploaded.length === 1 ? uploaded[0] : null;
+      const sourceAttachments = subtaskSourceComment
+        ? getCommentAttachments(subtaskSourceComment)
+        : [];
+      const uploaded: { path: string; type: string | null; name: string | null }[] = [];
+      for (const file of files) {
+        const ext = file.name.split('.').pop() ?? 'png';
+        const fileType = file.type || null;
+        const storageName = `${task.project_id}/${created.id}/comments/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+        const { error: uploadError } = await platform.storage
+          .from('task-screenshots')
+          .upload(storageName, file, {
+            contentType: fileType ?? undefined,
+            cacheControl: '3600',
+          });
+        if (uploadError) throw uploadError;
+        uploaded.push({ path: storageName, type: fileType, name: file.name });
+      }
+      const allAttachments = [
+        ...sourceAttachments.map((attachment) => ({
+          path: attachment.path,
+          type: attachment.type ?? null,
+          name: attachment.name ?? null,
+        })),
+        ...uploaded,
+      ];
+      if (commentText || allAttachments.length > 0) {
+        const singleAttachment = allAttachments.length === 1 ? allAttachments[0] : null;
         const { error: commentError } = await platform.from('comments').insert({
           task_id: created.id,
           user_id: user.id,
-          message: uploaded.length === 0 ? commentText : commentText || 'Attachment',
+          message: commentText || 'Attachment',
           image_path:
-            uploaded.length === 0
+            allAttachments.length === 0
               ? null
-              : uploaded.length === 1
-                ? uploaded[0].path
-                : JSON.stringify(uploaded),
+              : allAttachments.length === 1
+                ? allAttachments[0]!.path
+                : JSON.stringify(allAttachments),
           file_type: singleAttachment?.type ?? null,
           file_name: singleAttachment?.name ?? null,
         });
@@ -1660,6 +1708,23 @@ export default function TaskDetailPage() {
         entity_type: 'task',
         entity_id: created.id,
       });
+
+      if (subtaskSourceComment && subtaskRemoveSource) {
+        const { error: deleteError } = await platform
+          .from('comments')
+          .delete()
+          .eq('id', subtaskSourceComment.id);
+        if (deleteError) {
+          toast.warning('Subtask created, but original message could not be removed');
+        } else {
+          removedSource = true;
+          if (replyTo?.id === subtaskSourceComment.id) setReplyTo(null);
+          if (editingCommentId === subtaskSourceComment.id) {
+            setEditingCommentId(null);
+            setEditingCommentText('');
+          }
+        }
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Subtask created, but comment/photo failed');
     }
@@ -1668,10 +1733,12 @@ export default function TaskDetailPage() {
     setSubtaskTitle('');
     setSubtaskComment('');
     setSubtaskCcIds([]);
+    setSubtaskSourceComment(null);
+    setSubtaskRemoveSource(false);
     clearSubtaskFiles();
     setSubtaskCreating(false);
     await fetchTask();
-    toast.success('Subtask created');
+    toast.success(removedSource ? 'Message moved to subtask' : 'Subtask created');
   };
 
   const fetchTestCases = async () => {
@@ -1894,6 +1961,11 @@ export default function TaskDetailPage() {
     canEditField('task.type.update') ||
     canEditField('task.assignee.update') ||
     canEditField('task.update');
+  const subtaskSourceRemovable =
+    !!subtaskSourceComment &&
+    !commentsLocked &&
+    (subtaskSourceComment.user_id === user?.id || can('task.comment.moderate')) &&
+    !comments.some((item) => item.parent_id === subtaskSourceComment.id);
 
   const applyTaskCommand = async (command: AiTaskCommand): Promise<boolean> => {
     if (!task) return false;
@@ -2612,6 +2684,17 @@ export default function TaskDetailPage() {
                                 <Reply className="h-3 w-3" />
                               </button>
                             )}
+                            {!isEditingThis && can('task.subtask.create') && (
+                              <button
+                                type="button"
+                                onClick={() => openSubtaskDialog(comment)}
+                                className="text-muted-foreground/60 hover:text-foreground transition-colors"
+                                title="Move message to subtask"
+                                aria-label="Move message to subtask"
+                              >
+                                <GitBranchPlus className="h-3 w-3" />
+                              </button>
+                            )}
                             {isMine && !isEditingThis && !commentsLocked && (
                               <button
                                 onClick={() => {
@@ -2828,6 +2911,17 @@ export default function TaskDetailPage() {
                                               >
                                                 <Reply className="h-3 w-3" />
                                               </button>
+                                              )}
+                                              {can('task.subtask.create') && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => openSubtaskDialog(reply)}
+                                                  className="text-muted-foreground/60 transition-colors hover:text-foreground"
+                                                  title="Move message to subtask"
+                                                  aria-label="Move message to subtask"
+                                                >
+                                                  <GitBranchPlus className="h-3 w-3" />
+                                                </button>
                                               )}
                                               {!commentsLocked && replyIsMine && editingCommentId !== reply.id && (
                                                 <button
@@ -3070,7 +3164,7 @@ export default function TaskDetailPage() {
                       </div>
                       <Progress value={subtaskProgress} className="h-1.5" />
                     </div>
-                    <Button size="sm" variant="outline" onClick={openSubtaskDialog} disabled={!can('task.subtask.create')}>
+                    <Button size="sm" variant="outline" onClick={() => openSubtaskDialog()} disabled={!can('task.subtask.create')}>
                       <Plus className="h-4 w-4 mr-1.5" />
                       Add subtask
                     </Button>
@@ -3815,15 +3909,55 @@ export default function TaskDetailPage() {
           if (!open) {
             setSubtaskTitle('');
             setSubtaskComment('');
+            setSubtaskSourceComment(null);
+            setSubtaskRemoveSource(false);
             clearSubtaskFiles();
           }
         }}
       >
         <DialogContent className="max-w-lg max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
           <DialogHeader>
-            <DialogTitle>Add subtask</DialogTitle>
+            <DialogTitle>
+              {subtaskSourceComment ? 'Create subtask from message' : 'Add subtask'}
+            </DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-2 min-w-0 overflow-y-auto min-h-0">
+            {subtaskSourceComment && (
+              <div className="rounded-md border border-border/60 bg-muted/30 p-2.5 text-xs">
+                <p className="font-medium text-foreground">From chat message</p>
+                <p className="mt-1 line-clamp-2 text-muted-foreground">
+                  {messagePreview(subtaskSourceComment)}
+                </p>
+                {getCommentAttachments(subtaskSourceComment).length > 0 && (
+                  <p className="mt-1 text-muted-foreground">
+                    {getCommentAttachments(subtaskSourceComment).length} attachment
+                    {getCommentAttachments(subtaskSourceComment).length === 1 ? '' : 's'} copied
+                    to subtask comment
+                  </p>
+                )}
+                <div className="mt-2 flex items-start gap-2">
+                  <Checkbox
+                    id="subtask-remove-source"
+                    checked={subtaskSourceRemovable && subtaskRemoveSource}
+                    disabled={!subtaskSourceRemovable}
+                    onCheckedChange={(checked) => setSubtaskRemoveSource(checked === true)}
+                  />
+                  <div className="space-y-0.5">
+                    <label
+                      htmlFor="subtask-remove-source"
+                      className="block cursor-pointer text-xs font-medium"
+                    >
+                      Remove original message from chat
+                    </label>
+                    <p className="text-[11px] text-muted-foreground">
+                      {subtaskSourceRemovable
+                        ? 'Message and attachments are copied first.'
+                        : 'Message has replies or cannot be removed; it will remain in chat.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
             <div className="space-y-2">
               <label className="text-sm font-medium">Title *</label>
               <Input
