@@ -81,6 +81,7 @@ import { StatusBadge, TypeBadge, PriorityBadge } from '@/components/shared/badge
 import { EmptyState } from '@/components/shared/empty-state';
 import { FormattedMessage } from '@/components/shared/formatted-message';
 import { MessageFormatToolbar } from '@/components/shared/message-format-toolbar';
+import { MessageAiTools } from '@/components/shared/message-ai-tools';
 import { PaginationControls } from '@/components/shared/pagination';
 import { MultiSelect } from '@/components/shared/multi-select';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
@@ -2889,14 +2890,6 @@ export default function TaskDetailPage() {
                   <div className="relative">
                     <div className="mb-1.5 flex flex-wrap items-center gap-2">
                       <MessageFormatToolbar
-                        value={newComment}
-                        onChange={(next) => {
-                          setNewComment(next);
-                          setMentionOpen(false);
-                          setMentionQuery(null);
-                        }}
-                        textareaRef={commentTextareaRef}
-                        aiTaskId={taskId || undefined}
                         onFormat={(format, linkUrl) =>
                           applyCommentFormatting(format, newComment, setNewComment, commentTextareaRef, linkUrl)
                         }
@@ -2980,14 +2973,28 @@ export default function TaskDetailPage() {
                         {imageUploading ? 'Uploading...' : 'Attach'}
                       </Button>
                     </div>
-                    <Button
-                      size="sm"
-                      onClick={addComment}
-                      disabled={(!newComment.trim() && commentFiles.length === 0) || commentLoading || imageUploading || !can('task.comment.create')}
-                    >
-                      {commentLoading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Send className="h-4 w-4 mr-2" />}
-                      Send
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <MessageAiTools
+                        variant="composer"
+                        value={newComment}
+                        onChange={(next) => {
+                          setNewComment(next);
+                          setMentionOpen(false);
+                          setMentionQuery(null);
+                        }}
+                        textareaRef={commentTextareaRef}
+                        taskId={taskId || undefined}
+                        disabled={!can('task.comment.create') || commentLoading}
+                      />
+                      <Button
+                        size="sm"
+                        onClick={addComment}
+                        disabled={(!newComment.trim() && commentFiles.length === 0) || commentLoading || imageUploading || !can('task.comment.create')}
+                      >
+                        {commentLoading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Send className="h-4 w-4 mr-2" />}
+                        Send
+                      </Button>
+                    </div>
                   </div>
                   <p className="text-[11px] text-muted-foreground/60 text-right">
                     <kbd className="px-1 py-0.5 rounded border border-border/60 bg-secondary/50 text-[10px] font-mono">Ctrl</kbd>
