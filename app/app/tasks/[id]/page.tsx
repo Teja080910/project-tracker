@@ -2322,6 +2322,10 @@ export default function TaskDetailPage() {
                                 <div className="relative">
                                   <MessageFormatToolbar
                                     className="mb-1.5"
+                                    value={editingCommentText}
+                                    onChange={setEditingCommentText}
+                                    textareaRef={editCommentTextareaRef}
+                                    aiTaskId={taskId || undefined}
                                     onFormat={(format, linkUrl) =>
                                       applyCommentFormatting(
                                         format,
@@ -2622,6 +2626,10 @@ export default function TaskDetailPage() {
                                                 <div className="relative">
                                                   <MessageFormatToolbar
                                                     className="mb-1.5"
+                                                    value={editingCommentText}
+                                                    onChange={setEditingCommentText}
+                                                    textareaRef={editCommentTextareaRef}
+                                                    aiTaskId={taskId || undefined}
                                                     onFormat={(format, linkUrl) =>
                                                       applyCommentFormatting(
                                                         format,
@@ -2881,6 +2889,14 @@ export default function TaskDetailPage() {
                   <div className="relative">
                     <div className="mb-1.5 flex flex-wrap items-center gap-2">
                       <MessageFormatToolbar
+                        value={newComment}
+                        onChange={(next) => {
+                          setNewComment(next);
+                          setMentionOpen(false);
+                          setMentionQuery(null);
+                        }}
+                        textareaRef={commentTextareaRef}
+                        aiTaskId={taskId || undefined}
                         onFormat={(format, linkUrl) =>
                           applyCommentFormatting(format, newComment, setNewComment, commentTextareaRef, linkUrl)
                         }

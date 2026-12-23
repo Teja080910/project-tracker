@@ -24,6 +24,7 @@ const BUCKET_PATHS: Record<string, string> = {
 };
 
 export type QueryError = { message: string; code?: string; details?: string; hint?: string };
+export type AiRewriteMode = 'improve' | 'rephrase' | 'shorten' | 'fix_grammar';
 /* eslint-disable @typescript-eslint/no-explicit-any -- fluent builder erases row types */
 export type QueryResult<T = any> = {
   data: any;
@@ -662,6 +663,43 @@ export const platform = {
           } | null)?.authors ?? [],
         error: null,
       };
+    },
+  },
+
+  ai: {
+    async rewrite(input: {
+      text: string;
+      mode: AiRewriteMode;
+      taskId?: string;
+      projectId?: string;
+    }): Promise<{ data: { text: string } | null; error: QueryError | null }> {
+      const response = await apiFetch('/api/pt/ai/rewrite', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        signal: AbortSignal.timeout(25_000),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) return { data: null, error: toError(response, body) };
+      return { data: body as { text: string }, error: null };
+    },
+
+    async transcribe(
+      audio: Blob,
+      options?: { language?: string }
+    ): Promise<{ data: { text: string } | null; error: QueryError | null }> {
+      const headers: Record<string, string> = {
+        'content-type': audio.type || 'audio/webm',
+      };
+      if (options?.language) headers['x-audio-language'] = options.language;
+      const response = await apiFetch('/api/pt/ai/transcribe', {
+        method: 'POST',
+        headers,
+        body: audio,
+        signal: AbortSignal.timeout(45_000),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) return { data: null, error: toError(response, body) };
+      return { data: body as { text: string }, error: null };
     },
   },
 

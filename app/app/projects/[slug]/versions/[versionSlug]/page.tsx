@@ -935,6 +935,10 @@ function VersionDetailContent() {
               <div className="relative">
                 <MessageFormatToolbar
                   className="mb-1.5"
+                  value={taskComment}
+                  onChange={setTaskComment}
+                  textareaRef={taskCommentTextareaRef}
+                  aiProjectId={project?.id}
                   onFormat={(format, linkUrl) => applyTaskCommentFormatting(format, linkUrl)}
                 />
                 <Textarea
