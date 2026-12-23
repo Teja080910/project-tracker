@@ -674,6 +674,34 @@ export const platform = {
     },
   },
 
+  comments: {
+    async moveThread(
+      commentId: string,
+      input: {
+        targetTaskId: string;
+        removeOriginal: boolean;
+        rootMessage?: string;
+        rootImagePath?: string | null;
+        rootFileType?: string | null;
+        rootFileName?: string | null;
+      }
+    ): Promise<{
+      data: { rootCommentId?: string; movedCount?: number } | null;
+      error: QueryError | null;
+    }> {
+      const response = await apiFetch(
+        `/api/pt/comments/${encodeURIComponent(commentId)}/move-to-subtask`,
+        {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }
+      );
+      const body = await response.json().catch(() => null);
+      if (!response.ok) return { data: null, error: toError(response, body) };
+      return { data: body as { rootCommentId?: string; movedCount?: number }, error: null };
+    },
+  },
+
   ai: {
     async rewrite(input: {
       text: string;

@@ -1590,14 +1590,32 @@ export default function TaskDetailPage() {
     return cleaned.length > 120 ? `${cleaned.slice(0, 117)}...` : cleaned;
   };
 
+  const subtaskThreadComments = (sourceComment: Comment) => {
+    const result: Comment[] = [sourceComment];
+    const queue = [sourceComment.id];
+    const seen = new Set([sourceComment.id]);
+    while (queue.length > 0) {
+      const currentId = queue.shift()!;
+      for (const item of comments) {
+        if (item.parent_id === currentId && !seen.has(item.id)) {
+          seen.add(item.id);
+          result.push(item);
+          queue.push(item.id);
+        }
+      }
+    }
+    return result;
+  };
+
   const openSubtaskDialog = (sourceComment?: Comment) => {
     if (sourceComment) {
       const messageText = sourceComment.message.trim() === ' ' ? '' : sourceComment.message;
-      const hasReplies = comments.some((item) => item.parent_id === sourceComment.id);
+      const threadComments = subtaskThreadComments(sourceComment);
       const canRemove =
         !commentsLocked &&
-        !hasReplies &&
-        (sourceComment.user_id === user?.id || can('task.comment.moderate'));
+        threadComments.every(
+          (item) => item.user_id === user?.id || can('task.comment.moderate')
+        );
       setSubtaskSourceComment(sourceComment);
       setSubtaskTitle(subtaskTitleFromMessage(messageText));
       setSubtaskComment(messageText);
@@ -1682,8 +1700,36 @@ export default function TaskDetailPage() {
         })),
         ...uploaded,
       ];
-      if (commentText || allAttachments.length > 0) {
-        const singleAttachment = allAttachments.length === 1 ? allAttachments[0] : null;
+      const singleAttachment = allAttachments.length === 1 ? allAttachments[0] : null;
+      if (subtaskSourceComment) {
+        const movedThread = subtaskThreadComments(subtaskSourceComment);
+        const movedIds = new Set(movedThread.map((item) => item.id));
+        const move = await platform.comments.moveThread(subtaskSourceComment.id, {
+          targetTaskId: created.id,
+          removeOriginal: subtaskRemoveSource,
+          rootMessage:
+            commentText || (allAttachments.length > 0 ? 'Attachment' : subtaskSourceComment.message),
+          rootImagePath:
+            allAttachments.length === 0
+              ? null
+              : allAttachments.length === 1
+                ? allAttachments[0]!.path
+                : JSON.stringify(allAttachments),
+          rootFileType: singleAttachment?.type ?? null,
+          rootFileName: singleAttachment?.name ?? null,
+        });
+        if (move.error || !move.data) {
+          throw new Error(move.error?.message ?? 'Could not move message');
+        }
+        if (subtaskRemoveSource) {
+          removedSource = true;
+          if (replyTo && movedIds.has(replyTo.id)) setReplyTo(null);
+          if (editingCommentId && movedIds.has(editingCommentId)) {
+            setEditingCommentId(null);
+            setEditingCommentText('');
+          }
+        }
+      } else if (commentText || allAttachments.length > 0) {
         const { error: commentError } = await platform.from('comments').insert({
           task_id: created.id,
           user_id: user.id,
@@ -1708,23 +1754,6 @@ export default function TaskDetailPage() {
         entity_type: 'task',
         entity_id: created.id,
       });
-
-      if (subtaskSourceComment && subtaskRemoveSource) {
-        const { error: deleteError } = await platform
-          .from('comments')
-          .delete()
-          .eq('id', subtaskSourceComment.id);
-        if (deleteError) {
-          toast.warning('Subtask created, but original message could not be removed');
-        } else {
-          removedSource = true;
-          if (replyTo?.id === subtaskSourceComment.id) setReplyTo(null);
-          if (editingCommentId === subtaskSourceComment.id) {
-            setEditingCommentId(null);
-            setEditingCommentText('');
-          }
-        }
-      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Subtask created, but comment/photo failed');
     }
@@ -1961,11 +1990,15 @@ export default function TaskDetailPage() {
     canEditField('task.type.update') ||
     canEditField('task.assignee.update') ||
     canEditField('task.update');
+  const subtaskSourceThread = subtaskSourceComment
+    ? subtaskThreadComments(subtaskSourceComment)
+    : [];
   const subtaskSourceRemovable =
     !!subtaskSourceComment &&
     !commentsLocked &&
-    (subtaskSourceComment.user_id === user?.id || can('task.comment.moderate')) &&
-    !comments.some((item) => item.parent_id === subtaskSourceComment.id);
+    subtaskSourceThread.every(
+      (item) => item.user_id === user?.id || can('task.comment.moderate')
+    );
 
   const applyTaskCommand = async (command: AiTaskCommand): Promise<boolean> => {
     if (!task) return false;
@@ -2844,7 +2877,7 @@ export default function TaskDetailPage() {
                                               className={cn(
                                                 'max-w-full min-w-0 rounded-xl px-3.5 py-2.5 text-[15px] leading-relaxed break-words whitespace-pre-wrap [overflow-wrap:anywhere]',
                                                 replyIsMine
-                                                  ? 'rounded-tr-sm bg-primary text-primary-foreground'
+                                                  ? 'rounded-tr-sm bg-primary text-primary-foreground [&_*]:selection:bg-white [&_*]:selection:text-primary selection:bg-white selection:text-primary'
                                                   : 'rounded-tl-sm bg-secondary/70 text-foreground'
                                               )}
                                             >
@@ -3928,6 +3961,12 @@ export default function TaskDetailPage() {
                 <p className="mt-1 line-clamp-2 text-muted-foreground">
                   {messagePreview(subtaskSourceComment)}
                 </p>
+                {subtaskSourceThread.length > 1 && (
+                  <p className="mt-1 text-muted-foreground">
+                    {subtaskSourceThread.length - 1} thread{' '}
+                    {subtaskSourceThread.length - 1 === 1 ? 'reply' : 'replies'} will move too.
+                  </p>
+                )}
                 {getCommentAttachments(subtaskSourceComment).length > 0 && (
                   <p className="mt-1 text-muted-foreground">
                     {getCommentAttachments(subtaskSourceComment).length} attachment
@@ -3947,12 +3986,14 @@ export default function TaskDetailPage() {
                       htmlFor="subtask-remove-source"
                       className="block cursor-pointer text-xs font-medium"
                     >
-                      Remove original message from chat
+                      {subtaskSourceThread.length > 1
+                        ? 'Remove original message and thread from chat'
+                        : 'Remove original message from chat'}
                     </label>
                     <p className="text-[11px] text-muted-foreground">
                       {subtaskSourceRemovable
-                        ? 'Message and attachments are copied first.'
-                        : 'Message has replies or cannot be removed; it will remain in chat.'}
+                        ? 'Message, replies and attachments are copied first.'
+                        : 'Thread contains replies by others or cannot be removed; it will remain in chat.'}
                     </p>
                   </div>
                 </div>
