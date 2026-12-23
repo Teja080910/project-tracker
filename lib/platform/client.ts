@@ -25,6 +25,14 @@ const BUCKET_PATHS: Record<string, string> = {
 
 export type QueryError = { message: string; code?: string; details?: string; hint?: string };
 export type AiRewriteMode = 'improve' | 'rephrase' | 'shorten' | 'fix_grammar';
+
+export interface AiTaskCommand {
+  priority: 'low' | 'medium' | 'high' | 'critical' | null;
+  type: 'task' | 'bug' | 'story' | 'issue' | null;
+  owner: { id: string; full_name: string | null; email: string } | null;
+  cc: Array<{ id: string; full_name: string | null; email: string }>;
+  ccMode: 'add' | 'replace' | 'remove';
+}
 /* eslint-disable @typescript-eslint/no-explicit-any -- fluent builder erases row types */
 export type QueryResult<T = any> = {
   data: any;
@@ -681,6 +689,20 @@ export const platform = {
       const body = await response.json().catch(() => null);
       if (!response.ok) return { data: null, error: toError(response, body) };
       return { data: body as { text: string }, error: null };
+    },
+
+    async parseTaskCommand(input: {
+      text: string;
+      taskId: string;
+    }): Promise<{ data: AiTaskCommand | null; error: QueryError | null }> {
+      const response = await apiFetch('/api/pt/ai/task-command', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        signal: AbortSignal.timeout(25_000),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) return { data: null, error: toError(response, body) };
+      return { data: body as AiTaskCommand, error: null };
     },
 
     async transcribe(

@@ -86,7 +86,7 @@ import { PaginationControls } from '@/components/shared/pagination';
 import { MultiSelect } from '@/components/shared/multi-select';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { DatePicker } from '@/components/shared/date-picker';
-import { platform } from '@/lib/platform/client';
+import { platform, type AiTaskCommand } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
 import { sendNotificationEmail } from '@/lib/email-client';
 import { sendPushToUser } from '@/lib/push';
@@ -1285,11 +1285,11 @@ export default function TaskDetailPage() {
     toast.success('Document unlinked');
   };
 
-  const updateTask = async (updates: Partial<Task>) => {
-    if (!task || !user) return;
+  const updateTask = async (updates: Partial<Task>): Promise<boolean> => {
+    if (!task || !user) return false;
     if (updates.milestone_id === null && task.workstream_id) {
       toast.error('Tasks in a workstream must be assigned to a milestone.');
-      return;
+      return false;
     }
     if (
       updates.status &&
@@ -1299,14 +1299,14 @@ export default function TaskDetailPage() {
       toast.error(
         'Follow the flow: Open → In Progress → Development Completed → Testing → Testing Completed → Released. Paused can be used anytime and resumed to an active status; Cancelled is allowed anytime.'
       );
-      return;
+      return false;
     }
     if (
       updates.status === 'test_release' &&
       !(testCases.length > 0 && testCases.every((tc) => tc.checked))
     ) {
       toast.error('Check all test cases before marking Testing Completed');
-      return;
+      return false;
     }
     const projectSuffix = task.project?.name ? ` · ${task.project.name}` : '';
     const notifBase = {
@@ -1318,7 +1318,7 @@ export default function TaskDetailPage() {
     const { error } = await platform.from('tasks').update(updates).eq('id', taskId);
     if (error) {
       toast.error(error.message);
-      return;
+      return false;
     }
     try {
       if (updates.approval_status && updates.approval_status !== task.approval_status) {
@@ -1476,17 +1476,19 @@ export default function TaskDetailPage() {
         if (logErr) throw logErr;
       }
       await fetchTask();
+      return true;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Operation failed');
+      return false;
     }
   };
 
-  const saveTaskCc = async (nextIds: string[]) => {
-    if (!task || !user || ccSaving) return;
+  const saveTaskCc = async (nextIds: string[]): Promise<boolean> => {
+    if (!task || !user || ccSaving) return false;
     const currentIds = taskCc.map((person) => person.id);
     const added = nextIds.filter((id) => !currentIds.includes(id));
     const removed = currentIds.filter((id) => !nextIds.includes(id));
-    if (!added.length && !removed.length) return;
+    if (!added.length && !removed.length) return true;
     setCcSaving(true);
     try {
       const results = await Promise.all([
@@ -1532,9 +1534,11 @@ export default function TaskDetailPage() {
       } catch {
         // CC list is saved; notifications are best-effort.
       }
+      return true;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not update CC');
       await fetchTask();
+      return false;
     } finally {
       setCcSaving(false);
     }
@@ -1885,6 +1889,53 @@ export default function TaskDetailPage() {
   const isReporter = !!task && task.reporter_id === user?.id;
   const canEdit = can('task.update') || isReporter;
   const canEditField = (permission: string) => canEdit && (can(permission) || isReporter);
+  const canUseTaskCommand =
+    canEditField('task.priority.update') ||
+    canEditField('task.type.update') ||
+    canEditField('task.assignee.update') ||
+    canEditField('task.update');
+
+  const applyTaskCommand = async (command: AiTaskCommand): Promise<boolean> => {
+    if (!task) return false;
+    const updates: Partial<Task> = {};
+    if (command.priority) updates.priority = command.priority;
+    if (command.type) updates.type = command.type;
+    if (command.owner) updates.assignee_id = command.owner.id;
+
+    let changed = false;
+    if (Object.keys(updates).length > 0) {
+      const ok = await updateTask(updates);
+      if (!ok) return false;
+      changed = true;
+    }
+    if (command.cc.length > 0) {
+      const currentIds = taskCc.map((person) => person.id);
+      const targetIds = command.cc.map((person) => person.id);
+      let nextIds: string[];
+      if (command.ccMode === 'replace') {
+        nextIds = targetIds;
+      } else if (command.ccMode === 'remove') {
+        nextIds = currentIds.filter((id) => !targetIds.includes(id));
+      } else {
+        nextIds = [...currentIds, ...targetIds.filter((id) => !currentIds.includes(id))];
+      }
+      if (nextIds.join(',') !== currentIds.join(',')) {
+        const ok = await saveTaskCc(nextIds);
+        if (!ok) return false;
+        changed = true;
+      }
+    }
+    if (!changed) {
+      toast.info('No task changes to apply');
+      return true;
+    }
+    setNewComment('');
+    setMentionOpen(false);
+    setMentionQuery(null);
+    toast.success('Task updated from message');
+    return true;
+  };
+
   const canDelete = can('task.delete');
   const canRestore = can('task.restore');
   const approvalStatus = task?.approval_status ?? 'approved';
@@ -2985,6 +3036,7 @@ export default function TaskDetailPage() {
                         textareaRef={commentTextareaRef}
                         taskId={taskId || undefined}
                         disabled={!can('task.comment.create') || commentLoading}
+                        onApplyTaskCommand={canUseTaskCommand ? applyTaskCommand : undefined}
                       />
                       <Button
                         size="sm"

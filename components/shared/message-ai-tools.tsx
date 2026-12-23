@@ -1,12 +1,26 @@
 'use client';
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { Sparkles, Mic, MicOff, Loader2 } from 'lucide-react';
+import { Sparkles, Mic, MicOff, Loader2, ListChecks } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { platform, type AiRewriteMode } from '@/lib/platform/client';
+import { platform, type AiRewriteMode, type AiTaskCommand } from '@/lib/platform/client';
 import { cn } from '@/lib/utils';
+
+const PRIORITY_LABELS: Record<NonNullable<AiTaskCommand['priority']>, string> = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  critical: 'Critical',
+};
+
+const TYPE_LABELS: Record<NonNullable<AiTaskCommand['type']>, string> = {
+  task: 'Task',
+  bug: 'Bug',
+  story: 'Story',
+  issue: 'Issue',
+};
 
 const AI_MODES: Array<{ value: AiRewriteMode; label: string; hint: string }> = [
   { value: 'improve', label: 'Improve', hint: 'Clarity & grammar' },
@@ -35,6 +49,7 @@ interface MessageAiToolsProps {
   projectId?: string;
   variant?: 'toolbar' | 'composer';
   className?: string;
+  onApplyTaskCommand?: (command: AiTaskCommand) => Promise<boolean> | boolean;
 }
 
 export function MessageAiTools({
@@ -46,11 +61,17 @@ export function MessageAiTools({
   projectId,
   variant = 'toolbar',
   className,
+  onApplyTaskCommand,
 }: MessageAiToolsProps) {
   const [aiOpen, setAiOpen] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiPreview, setAiPreview] = useState<string | null>(null);
   const [micState, setMicState] = useState<MicState>('idle');
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [commandLoading, setCommandLoading] = useState(false);
+  const [commandResult, setCommandResult] = useState<AiTaskCommand | null>(null);
+  const [commandError, setCommandError] = useState<string | null>(null);
+  const [commandApplying, setCommandApplying] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -60,6 +81,7 @@ export function MessageAiTools({
   const insertionBaseRef = useRef<InsertionBase | null>(null);
   const mountedRef = useRef(true);
   const aiOpenRef = useRef(false);
+  const commandOpenRef = useRef(false);
   const valueRef = useRef(value);
   const onChangeRef = useRef(onChange);
   const textareaRefRef = useRef(textareaRef);
@@ -67,6 +89,7 @@ export function MessageAiTools({
   onChangeRef.current = onChange;
   textareaRefRef.current = textareaRef;
   aiOpenRef.current = aiOpen;
+  commandOpenRef.current = commandOpen;
 
   const stopSilenceMonitor = () => {
     if (silenceMonitorRef.current !== null) {
@@ -166,6 +189,59 @@ export function MessageAiTools({
       textarea.focus();
       textarea.setSelectionRange(next.length, next.length);
     });
+  };
+
+  const runTaskCommand = async () => {
+    const text = valueRef.current.trim();
+    if (!text || !taskId || commandLoading) return;
+    setCommandLoading(true);
+    setCommandResult(null);
+    setCommandError(null);
+    const { data, error } = await platform.ai.parseTaskCommand({ text, taskId });
+    if (!mountedRef.current) return;
+    setCommandLoading(false);
+    if (error) {
+      setCommandError(error.message);
+      return;
+    }
+    if (
+      !data ||
+      (!data.priority && !data.type && !data.owner && data.cc.length === 0)
+    ) {
+      setCommandError('No priority, type, owner or CC found in that message.');
+      return;
+    }
+    if (!commandOpenRef.current) return;
+    setCommandResult(data);
+  };
+
+  const applyTaskCommand = async () => {
+    if (!commandResult || !onApplyTaskCommand || commandApplying) return;
+    setCommandApplying(true);
+    try {
+      const ok = await onApplyTaskCommand(commandResult);
+      if (!mountedRef.current) return;
+      if (!ok) return;
+      setCommandOpen(false);
+      setCommandResult(null);
+      setCommandError(null);
+    } catch (error) {
+      if (mountedRef.current) {
+        toast.error(error instanceof Error ? error.message : 'Could not apply task update');
+      }
+    } finally {
+      if (mountedRef.current) setCommandApplying(false);
+    }
+  };
+
+  const handleCommandOpenChange = (open: boolean) => {
+    setCommandOpen(open);
+    if (open) {
+      void runTaskCommand();
+    } else {
+      setCommandResult(null);
+      setCommandError(null);
+    }
   };
 
   const startSilenceMonitor = (stream: MediaStream) => {
@@ -369,6 +445,41 @@ export function MessageAiTools({
       </button>
     );
 
+  const commandTrigger =
+    taskId && onApplyTaskCommand ? (
+      variant === 'composer' ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="h-9 w-9"
+          disabled={disabled || commandLoading || aiLoading || micState !== 'idle' || !value.trim()}
+          title="Set task fields from message"
+          aria-label="Set task fields from message"
+        >
+          {commandLoading ? (
+            <Loader2 className={cn(iconSize, 'animate-spin')} />
+          ) : (
+            <ListChecks className={iconSize} />
+          )}
+        </Button>
+      ) : (
+        <button
+          type="button"
+          disabled={disabled || commandLoading || aiLoading || micState !== 'idle' || !value.trim()}
+          title="Set task fields from message"
+          aria-label="Set task fields from message"
+          className={TOOLBAR_BUTTON_CLASS}
+        >
+          {commandLoading ? (
+            <Loader2 className={cn(iconSize, 'animate-spin')} />
+          ) : (
+            <ListChecks className={iconSize} />
+          )}
+        </button>
+      )
+    ) : null;
+
   const micTrigger =
     variant === 'composer' ? (
       <Button
@@ -508,6 +619,108 @@ export function MessageAiTools({
           </div>
         </PopoverContent>
       </Popover>
+      {commandTrigger && (
+        <Popover open={commandOpen} onOpenChange={handleCommandOpenChange}>
+          <PopoverTrigger asChild>{commandTrigger}</PopoverTrigger>
+          <PopoverContent
+            align={variant === 'composer' ? 'end' : 'start'}
+            side="top"
+            className="w-80 p-3"
+          >
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <ListChecks className="h-3.5 w-3.5 text-primary" />
+                Update task from message
+              </div>
+              {commandLoading ? (
+                <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Reading message...
+                </div>
+              ) : commandError ? (
+                <div className="space-y-2">
+                  <p className="rounded-md border border-border/60 bg-muted/30 p-2 text-sm text-muted-foreground">
+                    {commandError}
+                  </p>
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setCommandOpen(false)}
+                    >
+                      Close
+                    </Button>
+                  </div>
+                </div>
+              ) : commandResult ? (
+                <>
+                  <div className="space-y-1.5 rounded-md border border-border/60 bg-muted/30 p-2 text-sm">
+                    {commandResult.priority && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-muted-foreground">Priority</span>
+                        <span className="font-medium">{PRIORITY_LABELS[commandResult.priority]}</span>
+                      </div>
+                    )}
+                    {commandResult.type && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-muted-foreground">Type</span>
+                        <span className="font-medium">{TYPE_LABELS[commandResult.type]}</span>
+                      </div>
+                    )}
+                    {commandResult.owner && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-muted-foreground">Owner</span>
+                        <span className="truncate font-medium">
+                          {commandResult.owner.full_name ?? commandResult.owner.email}
+                        </span>
+                      </div>
+                    )}
+                    {commandResult.cc.length > 0 && (
+                      <div className="flex items-start justify-between gap-3">
+                        <span className="shrink-0 text-muted-foreground">
+                          {commandResult.ccMode === 'remove'
+                            ? 'Remove CC'
+                            : commandResult.ccMode === 'replace'
+                              ? 'Replace CC'
+                              : 'Add CC'}
+                        </span>
+                        <span className="text-right font-medium">
+                          {commandResult.cc
+                            .map((person) => person.full_name ?? person.email)
+                            .join(', ')}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex justify-end gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setCommandOpen(false)}
+                      disabled={commandApplying}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => void applyTaskCommand()}
+                      disabled={commandApplying}
+                    >
+                      {commandApplying ? (
+                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                      ) : null}
+                      Apply
+                    </Button>
+                  </div>
+                </>
+              ) : null}
+            </div>
+          </PopoverContent>
+        </Popover>
+      )}
       {micTrigger}
       {micState !== 'idle' && (
         <span
