@@ -531,6 +531,14 @@ export function canTransitionConfigured(
   const from = statuses.find((status) => status.key === fromKey);
   const to = statuses.find((status) => status.key === toKey);
   if (!from || !to) return canTransitionStatus(fromKey as TaskStatus, toKey as TaskStatus);
+  if (
+    to.position < from.position &&
+    from.key !== 'cancelled' &&
+    to.key !== 'cancelled' &&
+    to.key !== 'paused'
+  ) {
+    return true;
+  }
   const allowed = transitions.some(
     (transition) =>
       transition.workflow_id === from.workflow_id &&

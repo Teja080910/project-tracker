@@ -182,6 +182,7 @@ export default function TaskDetailPage() {
   const [activityPage, setActivityPage] = useState(1);
   const [showAllActivity, setShowAllActivity] = useState(false);
   const [assigneeOpen, setAssigneeOpen] = useState(false);
+  const [reporterOpen, setReporterOpen] = useState(false);
   const [taskCc, setTaskCc] = useState<Profile[]>([]);
   const [ccSaving, setCcSaving] = useState(false);
   const [subtasks, setSubtasks] = useState<Task[]>([]);
@@ -329,7 +330,7 @@ export default function TaskDetailPage() {
         .eq('read', false);
     }
 
-    const [commentsRes, activityRes, membersRes, milestonesRes, workstreamsRes, ownerRes, myMembershipRes, teamMembershipRes, teamMembersRes, subtasksRes, parentTaskRes, testCasesRes, taskDocsRes, projectDocsRes, taskCcRes] = await Promise.all([
+    const [commentsRes, activityRes, membersRes, milestonesRes, workstreamsRes, ownerRes, myMembershipRes, teamMembershipRes, teamMembersRes, workstreamMembersRes, subtasksRes, parentTaskRes, testCasesRes, taskDocsRes, projectDocsRes, taskCcRes] = await Promise.all([
       platform
         .from('comments')
         .select('*, profile:profiles(*)')
@@ -372,6 +373,12 @@ export default function TaskDetailPage() {
             .from('team_members')
             .select('profile:profiles(*)')
             .eq('team_id', task.project.team_id)
+        : Promise.resolve({ data: [] }),
+      task.workstream_id
+        ? platform
+            .from('workstream_members')
+            .select('profile:profiles(*)')
+            .eq('workstream_id', task.workstream_id)
         : Promise.resolve({ data: [] }),
       platform
         .from('tasks')
@@ -462,13 +469,22 @@ export default function TaskDetailPage() {
         memberProfiles.push(row.profile);
       }
     }
+    for (const row of (workstreamMembersRes.data ?? []) as Array<{ profile?: Profile }>) {
+      if (row.profile && !memberProfiles.some((p) => p.id === row.profile!.id)) {
+        memberProfiles.push(row.profile);
+      }
+    }
     // Include the project owner (may not be a project_member row)
     if (ownerRes.data && !memberProfiles.some((p: any) => p.id === ownerRes.data.id)) {
       memberProfiles.push(ownerRes.data as Profile);
     }
-    // Include the reporter (ticket creator) so they can always be mentioned
+    // Include the reporter (ticket creator) and owner so they can always be
+    // mentioned and selected in the Owner/Reporter pickers.
     if (task.reporter && !memberProfiles.some((p: any) => p.id === task.reporter?.id)) {
       memberProfiles.push(task.reporter as Profile);
+    }
+    if (task.assignee && !memberProfiles.some((p: any) => p.id === task.assignee?.id)) {
+      memberProfiles.push(task.assignee as Profile);
     }
     setMembers(memberProfiles);
     setMilestones((milestonesRes.data as Milestone[]) ?? []);
@@ -1983,8 +1999,9 @@ export default function TaskDetailPage() {
       : null
   );
   const isReporter = !!task && task.reporter_id === user?.id;
-  const canEdit = can('task.update') || isReporter;
-  const canEditField = (permission: string) => canEdit && (can(permission) || isReporter);
+  const isOwner = !!task && task.assignee_id === user?.id;
+  const canEdit = can('task.update') || isReporter || isOwner;
+  const canEditField = (permission: string) => canEdit && (can(permission) || isReporter || isOwner);
   const canUseTaskCommand =
     canEditField('task.priority.update') ||
     canEditField('task.type.update') ||
@@ -3460,7 +3477,7 @@ export default function TaskDetailPage() {
                 <Select
                   value={task.status}
                   onValueChange={(v) => updateTask({ status: v as Task['status'] })}
-                  disabled={!can('task.status.update') || awaitingApproval}
+                  disabled={!canEditField('task.status.update') || awaitingApproval}
                 >
                   <SelectTrigger className="h-9">
                     <SelectValue />
@@ -3481,7 +3498,7 @@ export default function TaskDetailPage() {
                   </SelectContent>
                 </Select>
                 <p className="text-[11px] text-muted-foreground">
-                  Flow: Open → In Progress → Development Completed → Testing → Testing Completed → Released. Paused can be used anytime and resumed to an active status. Cancelled anytime.
+                  Flow: Open → In Progress → Development Completed → Testing → Testing Completed → Released. You can move back to an earlier status at any time. Paused can be used anytime and resumed; Cancelled anytime.
                 </p>
                 {awaitingApproval && (
                   <p className="text-[11px] text-muted-foreground">
@@ -3682,7 +3699,7 @@ export default function TaskDetailPage() {
                   searchPlaceholder="Search members..."
                   emptyText="No members found."
                   className="w-full"
-                  disabled={ccSaving || !can('task.update')}
+                  disabled={ccSaving || !canEditField('task.update')}
                 />
                 {taskCc.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 pt-0.5">
@@ -3777,10 +3794,56 @@ export default function TaskDetailPage() {
               {/* Reporter */}
               <div className="space-y-1.5">
                 <label className="text-xs text-muted-foreground">Reporter</label>
-                <div className="flex items-center gap-2">
-                  <UserAvatar profile={task.reporter} className="h-6 w-6" />
-                  <span className="text-sm">{task.reporter?.full_name ?? task.reporter?.email}</span>
-                </div>
+                <Popover open={reporterOpen} onOpenChange={setReporterOpen}>
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant="outline"
+                      role="combobox"
+                      aria-expanded={reporterOpen}
+                      disabled={!canEditField('task.update')}
+                      className="w-full justify-between font-normal h-9"
+                    >
+                      {task.reporter
+                        ? task.reporter.full_name ?? task.reporter.email
+                        : 'Unassigned'}
+                      <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+                    <Command>
+                      <CommandInput placeholder="Search members..." />
+                      <CommandList className="max-h-56 overflow-y-auto">
+                        <CommandEmpty>No member found.</CommandEmpty>
+                        <CommandGroup>
+                          {members.map((m: any) => (
+                            <CommandItem
+                              key={m.id}
+                              value={`${m.full_name ?? ''} ${m.email}`}
+                              onSelect={() => {
+                                updateTask({ reporter_id: m.id });
+                                setReporterOpen(false);
+                              }}
+                            >
+                              <Check
+                                className={cn(
+                                  'mr-2 h-4 w-4',
+                                  task.reporter_id === m.id ? 'opacity-100' : 'opacity-0'
+                                )}
+                              />
+                              <UserAvatar profile={m} className="h-6 w-6 mr-2" />
+                              <span className="flex flex-col min-w-0">
+                                <span className="truncate text-sm">{m.full_name ?? m.email}</span>
+                                {m.full_name && (
+                                  <span className="text-[11px] text-muted-foreground truncate">{m.email}</span>
+                                )}
+                              </span>
+                            </CommandItem>
+                          ))}
+                        </CommandGroup>
+                      </CommandList>
+                    </Command>
+                  </PopoverContent>
+                </Popover>
               </div>
 
               {/* Created date */}
