@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Search,
@@ -36,15 +36,10 @@ import {
 } from '@/components/ui/sheet';
 import { ThemeToggle } from '@/components/shared/theme-toggle';
 import { UserAvatar } from '@/components/shared/user-avatar';
-import { PriorityBadge } from '@/components/shared/badges';
-import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/lib/auth-context';
 import { platform } from '@/lib/platform/client';
-import { formatRelativeTime, cn } from '@/lib/utils';
-import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
 import Link from 'next/link';
-import type { Notification } from '@/lib/types';
-import { groupNotifications, type NotificationGroup } from '@/lib/notification-groups';
 import { APP_NAME, APP_LOGO_URL, APP_INITIAL } from '@/lib/app-config';
 import { usePermissions } from '@/lib/use-permissions';
 
@@ -60,44 +55,7 @@ export function Topbar() {
   const [searchOpen, setSearchOpen] = useState(false);
   const blurTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const unreadRefreshRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const fetchUnreadCount = useCallback(async () => {
-    if (!profile) return;
-    const { count } = await platform
-      .from('notifications')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', profile.id)
-      .eq('read', false);
-    if (typeof count === 'number') setUnreadCount(count);
-  }, [profile]);
-
-  const scheduleUnreadRefresh = useCallback(() => {
-    if (unreadRefreshRef.current) clearTimeout(unreadRefreshRef.current);
-    unreadRefreshRef.current = setTimeout(() => {
-      unreadRefreshRef.current = null;
-      void fetchUnreadCount();
-    }, 150);
-  }, [fetchUnreadCount]);
-
-  const fetchNotifications = useCallback(async () => {
-    if (!profile) return;
-    const { data } = await platform
-      .from('notifications')
-      .select('*, actor:profiles!actor_id(*), project:projects(*)')
-      .eq('user_id', profile.id)
-      .order('created_at', { ascending: false })
-      .limit(50);
-    if (data) setNotifications(data as unknown as Notification[]);
-    await fetchUnreadCount();
-  }, [profile, fetchUnreadCount]);
-
-  useEffect(() => {
-    fetchNotifications();
-  }, [fetchNotifications]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -113,53 +71,8 @@ export function Topbar() {
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      if (unreadRefreshRef.current) clearTimeout(unreadRefreshRef.current);
     };
   }, []);
-
-  // Realtime: keep the list and unread badge in sync without a refresh
-  useEffect(() => {
-    if (!profile) return;
-    const filter = `user_id=eq.${profile.id}`;
-    const channel = platform
-      .channel(`topbar-notifications:${profile.id}`)
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'notifications', filter },
-        async (payload) => {
-          const n = payload.new as unknown as Notification;
-          const { data: actor } = await platform.from('profiles').select('*').eq('id', n.actor_id ?? '').maybeSingle();
-          const { data: project } = await platform.from('projects').select('*').eq('id', n.project_id ?? '').maybeSingle();
-          setNotifications((prev) => {
-            if (prev.some((x) => x.id === n.id)) return prev;
-            return [{ ...n, actor: (actor as never) ?? null, project: (project as never) ?? null }, ...prev].slice(0, 50);
-          });
-          scheduleUnreadRefresh();
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'notifications', filter },
-        (payload) => {
-          const n = payload.new as unknown as Notification;
-          setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, ...n } : item)));
-          scheduleUnreadRefresh();
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: 'DELETE', schema: 'public', table: 'notifications', filter },
-        (payload) => {
-          const old = payload.old as { id?: string };
-          if (old?.id) setNotifications((prev) => prev.filter((item) => item.id !== old.id));
-          scheduleUnreadRefresh();
-        }
-      )
-      .subscribe();
-    return () => {
-      platform.removeChannel(channel);
-    };
-  }, [profile, scheduleUnreadRefresh]);
 
   useEffect(() => {
     if (!searchQuery.trim() || searchQuery.length < 2) {
@@ -193,42 +106,6 @@ export function Topbar() {
     }, 200);
     return () => clearTimeout(timer);
   }, [searchQuery]);
-
-  const markAllRead = async () => {
-    if (!profile) return;
-    const { error } = await platform
-      .from('notifications')
-      .update({ read: true })
-      .eq('user_id', profile.id)
-      .eq('read', false);
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-    setUnreadCount(0);
-  };
-
-  const markRead = async (group: NotificationGroup) => {
-    if (!profile) return;
-    const ids = group.items.filter((item) => !item.read).map((item) => item.id);
-    if (!ids.length) return;
-    setNotifications((prev) =>
-      prev.map((n) => (ids.includes(n.id) ? { ...n, read: true } : n))
-    );
-    setUnreadCount((c) => Math.max(0, c - ids.length));
-    const { error } = await platform
-      .from('notifications')
-      .update({ read: true })
-      .in('id', ids)
-      .eq('user_id', profile.id);
-    if (error) {
-      toast.error(error.message);
-      void fetchNotifications();
-    }
-  };
-
-  const groupedNotifications = groupNotifications(notifications).slice(0, 8);
 
   const handleSignOut = async () => {
     await signOut();
@@ -342,71 +219,6 @@ export function Topbar() {
 
       <div className="flex shrink-0 items-center gap-0.5 sm:gap-1 ml-auto">
         <ThemeToggle />
-
-        {/* Notifications */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 relative transition-all duration-200 hover:scale-105 hover:bg-secondary/80">
-              <Bell className="h-4 w-4" />
-              {unreadCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-primary animate-pulse-glow" />
-              )}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-[calc(100vw-1.5rem)] max-w-80 sm:w-80 shadow-elevated animate-fade-in-scale p-1.5">
-            <div className="flex items-center justify-between px-2 py-1.5">
-              <DropdownMenuLabel className="p-0 text-sm font-semibold">Notifications</DropdownMenuLabel>
-              {unreadCount > 0 && (
-                <button
-                  onClick={markAllRead}
-                  className="text-xs text-primary font-medium hover:underline"
-                >
-                  Mark all read
-                </button>
-              )}
-            </div>
-            <DropdownMenuSeparator />
-            {groupedNotifications.length === 0 ? (
-              <div className="px-2 py-8 text-center text-sm text-muted-foreground">
-                <Bell className="h-8 w-8 mx-auto mb-2 text-muted-foreground/30" />
-                You&apos;re all caught up!
-              </div>
-            ) : (
-              groupedNotifications.map((group) => (
-                <Link
-                  key={group.key}
-                  href={group.link ?? '#'}
-                  onClick={(e) => {
-                    if (!group.allRead && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) void markRead(group);
-                  }}
-                  className="block px-2 py-2 rounded-lg hover:bg-accent transition-colors duration-150"
-                >
-                  <div className="flex items-start gap-2.5">
-                    {!group.allRead && <span className="mt-1.5 h-2 w-2 rounded-full bg-primary shrink-0" />}
-                    <div className={cn('min-w-0 flex-1', group.allRead && 'ml-4')}>
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <p className="text-sm font-medium truncate">{group.title}</p>
-                        {group.count > 1 && (
-                          <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[9px]">
-                            {group.count}
-                          </Badge>
-                        )}
-                        {group.priority && (
-                          <PriorityBadge priority={group.priority} className="text-[9px] px-1 py-0 shrink-0" />
-                        )}
-                      </div>
-                      {group.latest.body && <p className="text-xs text-muted-foreground truncate mt-0.5">{group.latest.body}</p>}
-                      <p className="text-[10px] text-muted-foreground/60 mt-1">
-                        {group.count > 1 ? `${group.count} updates · ` : ''}
-                        {formatRelativeTime(group.created_at)}
-                      </p>
-                    </div>
-                  </div>
-                </Link>
-              ))
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
 
         {/* User menu */}
         <DropdownMenu>

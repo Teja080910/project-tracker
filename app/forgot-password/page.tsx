@@ -20,19 +20,7 @@ export default function ForgotPasswordPage() {
     e.preventDefault();
     setLoading(true);
 
-    const { data: existing } = await platform
-      .from('profiles')
-      .select('id')
-      .eq('email', email)
-      .maybeSingle();
-
-    if (!existing) {
-      toast.error('No account found with this email address');
-      setLoading(false);
-      return;
-    }
-
-    const { error } = await platform.auth.resetPasswordForEmail(email, {
+    const { error } = await platform.auth.resetPasswordForEmail(email.trim(), {
       redirectTo: `${window.location.origin}/reset-password`,
     });
     if (error) {

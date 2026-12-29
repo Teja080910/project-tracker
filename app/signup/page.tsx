@@ -32,6 +32,26 @@ export default function SignupPage() {
 
   const handleGoogleSignIn = async () => {
     setGoogleLoading(true);
+
+    const { Capacitor } = await import('@capacitor/core');
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const { GoogleSignIn } = await import('@/lib/native/google-signin');
+        const { idToken } = await GoogleSignIn.signIn();
+        const { error } = await platform.auth.signInWithIdToken(idToken);
+        if (error) {
+          toast.error(error.message);
+          setGoogleLoading(false);
+          return;
+        }
+        router.replace('/app');
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Google sign-in failed');
+        setGoogleLoading(false);
+      }
+      return;
+    }
+
     const { error } = await platform.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: `${window.location.origin}/auth/callback` },
@@ -50,8 +70,8 @@ export default function SignupPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password.length < 6) {
-      toast.error('Password must be at least 6 characters');
+    if (password.length < 8) {
+      toast.error('Password must be at least 8 characters');
       return;
     }
     setLoading(true);
@@ -145,7 +165,7 @@ export default function SignupPage() {
                 <Input
                   id="password"
                   type={showPassword ? 'text' : 'password'}
-                  placeholder="At least 6 characters"
+                  placeholder="At least 8 characters"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required

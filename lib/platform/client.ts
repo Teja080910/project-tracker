@@ -867,9 +867,35 @@ export const platform = {
       const response = await fetch(`${AUTH_URL}/api/auth/request-password-reset`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ email, redirectTo: options?.redirectTo }),
       });
-      if (!response.ok) return { data: null, error: { message: 'Could not send reset email' } };
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string; code?: string } | null;
+        const message =
+          body?.code === 'RESET_PASSWORD_DISABLED'
+            ? 'Password reset is not available right now. Please contact an administrator.'
+            : body?.message ?? 'Could not send reset email';
+        return { data: null, error: { message } };
+      }
+      return { data: {}, error: null };
+    },
+
+    async resetPassword({ token, newPassword }: { token: string; newPassword: string }) {
+      const response = await fetch(`${AUTH_URL}/api/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ token, newPassword }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string; code?: string } | null;
+        const message =
+          body?.code === 'INVALID_TOKEN'
+            ? 'This reset link is invalid or has expired. Please request a new one.'
+            : body?.message ?? 'Could not reset password';
+        return { data: null, error: { message } };
+      }
       return { data: {}, error: null };
     },
 
