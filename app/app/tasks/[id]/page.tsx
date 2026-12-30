@@ -412,7 +412,7 @@ export default function TaskDetailPage() {
         .order('created_at', { ascending: true }),
       platform
         .from('projects')
-        .select('id, name, slug, status, archived_at')
+        .select('id, name, slug, team_id, status, archived_at')
         .order('name', { ascending: true }),
     ]);
 
@@ -2037,9 +2037,16 @@ export default function TaskDetailPage() {
     canEditField('task.type.update') ||
     canEditField('task.assignee.update') ||
     canEditField('task.update');
-  const canMoveTaskProject = canEditField('task.move') && !task?.deleted_at;
+  const currentProjectTeamId = task?.project?.team_id ?? null;
+  const canMoveTaskProject =
+    canEditField('task.move') && !task?.deleted_at && !!currentProjectTeamId;
   const moveProjectOptions = projects.filter(
-    (project) => project.id !== task?.project_id && project.status !== 'archived' && !project.archived_at
+    (project) =>
+      project.id !== task?.project_id &&
+      project.status !== 'archived' &&
+      !project.archived_at &&
+      !!currentProjectTeamId &&
+      project.team_id === currentProjectTeamId
   );
   const moveProjectTarget = projects.find((project) => project.id === moveProjectId) ?? null;
   const subtaskSourceThread = subtaskSourceComment
@@ -3971,8 +3978,13 @@ export default function TaskDetailPage() {
                     </SelectContent>
                   </Select>
                   <p className="text-[11px] text-muted-foreground">
-                    Current: {task.project?.name ?? 'Unknown project'}
+                    Current: {task.project?.name ?? 'Unknown project'} · Only projects in the same team
                   </p>
+                  {moveProjectOptions.length === 0 && (
+                    <p className="text-[11px] text-muted-foreground">
+                      No other active projects in this team.
+                    </p>
+                  )}
                 </div>
                 <Button
                   type="button"
