@@ -674,6 +674,30 @@ export const platform = {
     },
   },
 
+  tasks: {
+    async moveProject(
+      taskId: string,
+      projectId: string
+    ): Promise<{ data: { movedCount?: number; targetProject?: { id: string; name: string } } | null; error: QueryError | null }> {
+      const response = await apiFetch(
+        `/api/pt/tasks/${encodeURIComponent(taskId)}/move-project`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ projectId }),
+        }
+      );
+      const body = await response.json().catch(() => null);
+      if (!response.ok) return { data: null, error: toError(response, body) };
+      return {
+        data: body as {
+          movedCount?: number;
+          targetProject?: { id: string; name: string };
+        },
+        error: null,
+      };
+    },
+  },
+
   comments: {
     async moveThread(
       commentId: string,

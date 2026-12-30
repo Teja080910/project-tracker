@@ -74,6 +74,7 @@ import {
   FileText,
   Lock,
   GitBranchPlus,
+  Settings,
 } from 'lucide-react';
 import { BackButton } from '@/components/shared/back-button';
 import { UserAvatar } from '@/components/shared/user-avatar';
@@ -146,6 +147,10 @@ export default function TaskDetailPage() {
   const [members, setMembers] = useState<Profile[]>([]);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [workstreams, setWorkstreams] = useState<Workstream[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [moveProjectId, setMoveProjectId] = useState('');
+  const [moveProjectDialogOpen, setMoveProjectDialogOpen] = useState(false);
+  const [moveProjectLoading, setMoveProjectLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [accessDenied, setAccessDenied] = useState(false);
 
@@ -330,7 +335,7 @@ export default function TaskDetailPage() {
         .eq('read', false);
     }
 
-    const [commentsRes, activityRes, membersRes, milestonesRes, workstreamsRes, ownerRes, myMembershipRes, teamMembershipRes, teamMembersRes, workstreamMembersRes, subtasksRes, parentTaskRes, testCasesRes, taskDocsRes, projectDocsRes, taskCcRes] = await Promise.all([
+    const [commentsRes, activityRes, membersRes, milestonesRes, workstreamsRes, ownerRes, myMembershipRes, teamMembershipRes, teamMembersRes, workstreamMembersRes, subtasksRes, parentTaskRes, testCasesRes, taskDocsRes, projectDocsRes, taskCcRes, projectsRes] = await Promise.all([
       platform
         .from('comments')
         .select('*, profile:profiles(*)')
@@ -405,6 +410,10 @@ export default function TaskDetailPage() {
         .select('*, profile:profiles!user_id(*)')
         .eq('task_id', resolvedTaskId)
         .order('created_at', { ascending: true }),
+      platform
+        .from('projects')
+        .select('id, name, slug, status, archived_at')
+        .order('name', { ascending: true }),
     ]);
 
     const { data: taskPermissions } = await platform.permissions.forScope(
@@ -489,6 +498,11 @@ export default function TaskDetailPage() {
     setMembers(memberProfiles);
     setMilestones((milestonesRes.data as Milestone[]) ?? []);
     setWorkstreams(((workstreamsRes.data as Workstream[]) ?? []).filter((stream) => !stream.archived_at));
+    setProjects(
+      (((projectsRes.data as unknown as Project[]) ?? [])).filter(
+        (project) => !project.archived_at && project.status !== 'archived'
+      )
+    );
 
     setLoading(false);
   }, [user?.id, taskParam, profile?.role, router]);
@@ -1896,6 +1910,22 @@ export default function TaskDetailPage() {
     }
   };
 
+  const moveTaskToProject = async () => {
+    if (!task || !moveProjectId || moveProjectLoading) return;
+    setMoveProjectLoading(true);
+    const target = projects.find((project) => project.id === moveProjectId);
+    const { error } = await platform.tasks.moveProject(task.id, moveProjectId);
+    setMoveProjectLoading(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    setMoveProjectDialogOpen(false);
+    setMoveProjectId('');
+    toast.success(`Task moved to ${target?.name ?? 'another project'}`);
+    await fetchTask();
+  };
+
   const confirmDeleteTask = async () => {
     setDeleteTaskLoading(true);
     await deleteTask();
@@ -2007,6 +2037,11 @@ export default function TaskDetailPage() {
     canEditField('task.type.update') ||
     canEditField('task.assignee.update') ||
     canEditField('task.update');
+  const canMoveTaskProject = canEditField('task.move') && !task?.deleted_at;
+  const moveProjectOptions = projects.filter(
+    (project) => project.id !== task?.project_id && project.status !== 'archived' && !project.archived_at
+  );
+  const moveProjectTarget = projects.find((project) => project.id === moveProjectId) ?? null;
   const subtaskSourceThread = subtaskSourceComment
     ? subtaskThreadComments(subtaskSourceComment)
     : [];
@@ -2320,6 +2355,52 @@ export default function TaskDetailPage() {
         onConfirm={confirmDeleteTask}
         loading={deleteTaskLoading}
       />
+
+      <Dialog
+        open={moveProjectDialogOpen}
+        onOpenChange={(open) => {
+          if (!moveProjectLoading) setMoveProjectDialogOpen(open);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Move task to another project</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-1 text-sm">
+            <p>
+              Move task <span className="font-medium">#{task.number} {task.title}</span> to{' '}
+              <span className="font-medium">{moveProjectTarget?.name ?? 'selected project'}</span>?
+            </p>
+            <div className="space-y-1 rounded-md border border-border/60 bg-muted/30 p-3 text-xs text-muted-foreground">
+              <p>• Version, workstream and milestone links will be cleared.</p>
+              <p>• Status will reset to Open.</p>
+              <p>
+                {subtasks.length > 0
+                  ? `• ${subtasks.length} subtask${subtasks.length === 1 ? '' : 's'} will move with this task.`
+                  : '• Subtasks will move with this task.'}
+              </p>
+              <p>• Comments, attachments, test cases, owner and CC stay with the task.</p>
+              <p>• Old project docs and tag links will be removed.</p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={moveProjectLoading}
+              onClick={() => setMoveProjectDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => void moveTaskToProject()}
+              disabled={moveProjectLoading || !moveProjectId}
+            >
+              {moveProjectLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Move task
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <div className="grid grid-cols-1 gap-6 xl:min-h-0 xl:flex-1 xl:grid-cols-[minmax(0,1fr)_360px]">
         {/* Main content */}
@@ -3861,6 +3942,59 @@ export default function TaskDetailPage() {
               </div>
             </CardContent>
           </Card>
+
+          {canMoveTaskProject && (
+            <Card className="card-hover animate-fade-in-up stagger-3">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-sm">
+                  <Settings className="h-4 w-4" />
+                  Advanced settings
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="space-y-1.5">
+                  <label className="text-xs text-muted-foreground">Move task to project</label>
+                  <Select
+                    value={moveProjectId || undefined}
+                    onValueChange={setMoveProjectId}
+                    disabled={moveProjectLoading || moveProjectOptions.length === 0}
+                  >
+                    <SelectTrigger className="h-9">
+                      <SelectValue placeholder="Select project..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {moveProjectOptions.map((projectOption) => (
+                        <SelectItem key={projectOption.id} value={projectOption.id}>
+                          {projectOption.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground">
+                    Current: {task.project?.name ?? 'Unknown project'}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  disabled={!moveProjectId || moveProjectLoading || moveProjectId === task.project_id}
+                  onClick={() => setMoveProjectDialogOpen(true)}
+                >
+                  {moveProjectLoading ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <FolderKanban className="mr-2 h-4 w-4" />
+                  )}
+                  Move task
+                </Button>
+                <p className="text-[11px] text-muted-foreground">
+                  Moving clears version, workstream and milestone links and resets status to Open. Subtasks move with this task.
+                </p>
+              </CardContent>
+            </Card>
+          )}
 
           {/* Linked Docs */}
           <Card className="card-hover animate-fade-in-up stagger-3">
