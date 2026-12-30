@@ -2100,7 +2100,7 @@ export default function TaskDetailPage() {
     return true;
   };
 
-  const canDelete = can('task.delete');
+  const canDelete = can('task.delete') || isReporter;
   const canRestore = can('task.restore');
   const approvalStatus = task?.approval_status ?? 'approved';
   const awaitingApproval = !!task?.assignee_id && approvalStatus !== 'approved';
