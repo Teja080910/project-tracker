@@ -2039,7 +2039,7 @@ export default function TaskDetailPage() {
     canEditField('task.update');
   const currentProjectTeamId = task?.project?.team_id ?? null;
   const canMoveTaskProject =
-    canEditField('task.move') && !task?.deleted_at && !!currentProjectTeamId;
+    (can('task.move') || isReporter) && !task?.deleted_at && !!currentProjectTeamId;
   const moveProjectOptions = projects.filter(
     (project) =>
       project.id !== task?.project_id &&
