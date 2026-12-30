@@ -3978,11 +3978,11 @@ export default function TaskDetailPage() {
                     </SelectContent>
                   </Select>
                   <p className="text-[11px] text-muted-foreground">
-                    Current: {task.project?.name ?? 'Unknown project'} · Only projects in the same team
+                    Current: {task.project?.name ?? 'Unknown project'}
                   </p>
                   {moveProjectOptions.length === 0 && (
                     <p className="text-[11px] text-muted-foreground">
-                      No other active projects in this team.
+                      No other active projects available.
                     </p>
                   )}
                 </div>
