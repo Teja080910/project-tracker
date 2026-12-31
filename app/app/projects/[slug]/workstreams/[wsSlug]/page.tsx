@@ -56,6 +56,7 @@ import {
 import { platform } from '@/lib/platform/client';
 import { useAuth } from '@/lib/auth-context';
 import {
+  getMilestoneProgress,
   getRoleLabel,
   getTaskStatusesForWorkstream,
   getTaskStatusLabelForWorkstream,
@@ -103,7 +104,7 @@ const MILESTONE_STATUSES: { value: MilestoneStatus; label: string }[] = [
 
 export default function WorkstreamDetailPage() {
   const params = useParams();
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const projectSlug = params.slug as string;
   const wsSlug = params.wsSlug as string;
 
@@ -557,8 +558,9 @@ export default function WorkstreamDetailPage() {
           ) : (
             filteredMilestones.map((milestone) => {
               const milestoneTasks = tasks.filter((task) => task.milestone_id === milestone.id);
-              const done = milestoneTasks.filter((task) => task.status === 'released').length;
-              const pct = milestoneTasks.length ? Math.round((done / milestoneTasks.length) * 100) : 0;
+              const milestoneProgress = getMilestoneProgress(milestoneTasks, profile?.role);
+              const done = milestoneProgress.done;
+              const pct = milestoneProgress.percent;
               const dateRange =
                 milestone.start_date && milestone.due_date
                   ? `${formatDate(milestone.start_date)} → ${formatDate(milestone.due_date)}`
@@ -594,7 +596,7 @@ export default function WorkstreamDetailPage() {
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                       <span className="hidden text-[11px] tabular-nums text-muted-foreground sm:inline">
-                        {done}/{milestoneTasks.length} done · {pct}%
+                        {done}/{milestoneTasks.length} {milestoneProgress.cardLabel} · {pct}%
                       </span>
                       {canManageMilestones && (
                         <div className="pointer-events-auto">
@@ -622,7 +624,7 @@ export default function WorkstreamDetailPage() {
                   <div className="pointer-events-none relative z-10 mt-1.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground sm:hidden">
                     <span>{dateRange ?? 'No dates set'}</span>
                     <span className="ml-auto shrink-0 tabular-nums">
-                      {done}/{milestoneTasks.length} done · {pct}%
+                      {done}/{milestoneTasks.length} {milestoneProgress.cardLabel} · {pct}%
                     </span>
                   </div>
                   <Progress value={pct} className="pointer-events-none relative z-10 mt-2 h-1.5" />

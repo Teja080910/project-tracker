@@ -50,6 +50,7 @@ import {
   TASK_TYPES,
   getDefaultTaskStatuses,
   getMilestoneKindLabel,
+  getMilestoneProgress,
   getMilestoneStatusLabel,
   getTaskStatusLabelForWorkstream,
   getTaskStatusesForWorkstream,
@@ -61,7 +62,6 @@ import { usePermissions } from '@/lib/use-permissions';
 import type { Milestone, Profile, Project, Task, Workstream } from '@/lib/types';
 
 const PAGE_SIZE = 20;
-const DONE_STATUSES = new Set(['released']);
 const ALL_TASK_STATUSES = TASK_STATUSES.map((status) => status.value);
 
 export default function MilestoneDetailPage() {
@@ -206,8 +206,9 @@ export default function MilestoneDetailPage() {
     void fetchData();
   }, [fetchData]);
 
-  const doneCount = tasks.filter((task) => DONE_STATUSES.has(task.status)).length;
-  const progress = tasks.length ? Math.round((doneCount / tasks.length) * 100) : 0;
+  const milestoneProgress = getMilestoneProgress(tasks, profile?.role);
+  const doneCount = milestoneProgress.done;
+  const progress = milestoneProgress.percent;
   const taskStatusOptions = getTaskStatusesForWorkstream(workstream?.kind_key);
   const { can } = usePermissions(workstream ? { scope: 'workstream', id: workstream.id } : null);
   const canManageMilestone = can('milestone.update') || can('milestone.archive');
@@ -488,7 +489,7 @@ export default function MilestoneDetailPage() {
                     : `Starts ${formatDate(milestone.start_date)}`}
               </span>
             )}
-            <span className="tabular-nums">{doneCount} of {tasks.length} completed · {progress}%</span>
+            <span className="tabular-nums">{doneCount} of {tasks.length} {milestoneProgress.detailLabel} · {progress}%</span>
           </div>
           <Progress value={progress} className="h-1.5" />
         </CardContent>

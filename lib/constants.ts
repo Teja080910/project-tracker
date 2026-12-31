@@ -114,6 +114,49 @@ export function getDefaultTaskStatuses(role?: string | null): TaskStatus[] | nul
   return null;
 }
 
+const DEVELOPMENT_DONE_STATUSES = new Set<TaskStatus>([
+  'completed',
+  'testing',
+  'test_release',
+  'released',
+]);
+const TESTING_DONE_STATUSES = new Set<TaskStatus>(['test_release', 'released']);
+const RELEASE_DONE_STATUSES = new Set<TaskStatus>(['released']);
+
+/**
+ * Milestone task progress follows the role's stage:
+ * developers count from Development Completed onward, testers from Testing
+ * Completed onward, and remaining roles use final Released completion.
+ */
+export function getMilestoneProgress(
+  tasks: Array<{ status?: string | null }>,
+  role?: string | null
+): { done: number; total: number; percent: number; detailLabel: string; cardLabel: string } {
+  let doneStatuses = RELEASE_DONE_STATUSES;
+  let detailLabel = 'completed';
+  let cardLabel = 'done';
+  if (role === 'developer' || role === 'devops') {
+    doneStatuses = DEVELOPMENT_DONE_STATUSES;
+    detailLabel = 'dev completed';
+    cardLabel = 'dev completed';
+  } else if (role === 'tester') {
+    doneStatuses = TESTING_DONE_STATUSES;
+    detailLabel = 'tested';
+    cardLabel = 'tested';
+  }
+  const total = tasks.length;
+  const done = tasks.filter((task) =>
+    doneStatuses.has(String(task.status ?? '') as TaskStatus)
+  ).length;
+  return {
+    done,
+    total,
+    percent: total ? Math.round((done / total) * 100) : 0,
+    detailLabel,
+    cardLabel,
+  };
+}
+
 export const TASK_PRIORITIES: { value: TaskPriority; label: string; color: string }[] = [
   { value: 'low', label: 'Low', color: 'gray' },
   { value: 'medium', label: 'Medium', color: 'blue' },
