@@ -10,6 +10,8 @@ import type { Task } from '@/lib/types';
 
 const DESKTOP_ROW_GRID =
   'lg:grid lg:grid-cols-[5.5rem_3.5rem_minmax(0,1fr)_7rem_5.5rem_3rem_12rem] lg:items-center lg:gap-x-3';
+const DESKTOP_ROW_GRID_SELECTABLE =
+  'lg:grid lg:grid-cols-[1.75rem_5.5rem_3.5rem_minmax(0,1fr)_7rem_5.5rem_3rem_12rem] lg:items-center lg:gap-x-3';
 
 interface TaskListRowProps {
   task: Task;
@@ -19,6 +21,9 @@ interface TaskListRowProps {
   milestoneLabel?: string;
   milestoneHref?: string;
   className?: string;
+  selectable?: boolean;
+  selected?: boolean;
+  onSelectedChange?: (selected: boolean) => void;
 }
 
 export interface TaskDocRef {
@@ -69,6 +74,9 @@ export function TaskListRow({
   milestoneLabel,
   milestoneHref,
   className,
+  selectable = false,
+  selected = false,
+  onSelectedChange,
 }: TaskListRowProps) {
   const workstreamBadge = workstreamLabel ? (
     <MetaBadge
@@ -90,7 +98,7 @@ export function TaskListRow({
     <div
       className={cn(
         'relative flex flex-col gap-2 px-3 py-2.5 transition-colors hover:bg-secondary/50 lg:py-2',
-        DESKTOP_ROW_GRID,
+        selectable ? DESKTOP_ROW_GRID_SELECTABLE : DESKTOP_ROW_GRID,
         className
       )}
     >
@@ -100,9 +108,20 @@ export function TaskListRow({
         className="absolute inset-0 z-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       />
       <div className="pointer-events-none flex items-start justify-between gap-2 lg:contents">
+        {selectable && (
+          <span className="pointer-events-auto relative z-10 flex h-6 shrink-0 items-center lg:order-1 lg:justify-self-center">
+            <input
+              type="checkbox"
+              aria-label={`Select task #${task.number} ${task.title}`}
+              checked={selected}
+              onChange={(event) => onSelectedChange?.(event.target.checked)}
+              className="h-4 w-4 cursor-pointer accent-primary"
+            />
+          </span>
+        )}
         <div className="flex min-w-0 flex-1 items-baseline gap-1.5 lg:contents">
-          <span className="shrink-0 text-xs tabular-nums text-muted-foreground lg:order-2">#{task.number}</span>
-          <span className="min-w-0 flex-1 lg:order-3">
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground lg:order-3">#{task.number}</span>
+          <span className="min-w-0 flex-1 lg:order-4">
             <span className="flex min-w-0 items-center gap-2">
               <span className="line-clamp-2 min-w-0 flex-1 text-sm font-medium leading-snug lg:line-clamp-1 lg:font-normal">
                 {task.title}
@@ -116,7 +135,7 @@ export function TaskListRow({
           </span>
         </div>
         <span
-          className="flex h-6 w-6 shrink-0 items-center justify-center lg:order-6 lg:justify-self-center"
+          className="flex h-6 w-6 shrink-0 items-center justify-center lg:order-7 lg:justify-self-center"
           aria-hidden={!task.assignee}
         >
           {task.assignee ? (
@@ -127,7 +146,7 @@ export function TaskListRow({
         </span>
       </div>
       <div className="pointer-events-none flex flex-wrap items-center gap-1.5 lg:contents">
-        <TypeBadge type={task.type} className="shrink-0 lg:order-1 lg:justify-self-start" />
+        <TypeBadge type={task.type} className="shrink-0 lg:order-2 lg:justify-self-start" />
         {(workstreamBadge || milestoneBadge) && (
           <span className="flex shrink-0 items-center gap-1.5 sm:hidden">
             {workstreamBadge}
@@ -139,18 +158,18 @@ export function TaskListRow({
             {milestoneBadge}
           </span>
         )}
-        <span className="hidden shrink-0 items-center lg:order-4 lg:flex">
+        <span className="hidden shrink-0 items-center lg:order-5 lg:flex">
           {milestoneLabel ? (
             milestoneBadge
           ) : (
             <span className="text-xs text-muted-foreground">—</span>
           )}
         </span>
-        <PriorityBadge priority={task.priority} className="shrink-0 lg:order-5 lg:justify-self-end" />
+        <PriorityBadge priority={task.priority} className="shrink-0 lg:order-6 lg:justify-self-end" />
         <StatusBadge
           status={task.status}
           label={statusLabel}
-          className="ml-auto shrink-0 whitespace-nowrap lg:order-7 lg:ml-0 lg:justify-self-end"
+          className="ml-auto shrink-0 whitespace-nowrap lg:order-8 lg:ml-0 lg:justify-self-end"
         />
       </div>
     </div>
@@ -176,15 +195,16 @@ export function TaskDocRow({ doc, className }: { doc: TaskDocRef; className?: st
   );
 }
 
-export function TaskListHeader({ className }: { className?: string }) {
+export function TaskListHeader({ className, selectable = false }: { className?: string; selectable?: boolean }) {
   return (
     <div
       className={cn(
         'hidden px-3 py-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground',
-        DESKTOP_ROW_GRID,
+        selectable ? DESKTOP_ROW_GRID_SELECTABLE : DESKTOP_ROW_GRID,
         className
       )}
     >
+      {selectable && <span />}
       <span>Type</span>
       <span>#</span>
       <span>Task</span>

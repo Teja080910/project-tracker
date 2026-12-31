@@ -13,6 +13,8 @@ interface TaskTreeListProps {
   milestoneLabelFor?: (task: Task) => string | undefined;
   milestoneHrefFor?: (task: Task) => string | undefined;
   docsFor?: (task: Task) => Array<{ id: string; title: string; href: string }> | undefined;
+  selectedIds?: Set<string>;
+  onSelectedChange?: (taskId: string, selected: boolean) => void;
 }
 
 /** Story -> Task -> Subtask tree based on task.parent_id. */
@@ -24,6 +26,8 @@ export function TaskTreeList({
   milestoneLabelFor,
   milestoneHrefFor,
   docsFor,
+  selectedIds,
+  onSelectedChange,
 }: TaskTreeListProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
@@ -84,6 +88,9 @@ export function TaskTreeList({
               milestoneLabel={milestoneLabelFor?.(task)}
               milestoneHref={milestoneHrefFor?.(task)}
               className="min-w-0 flex-1"
+              selectable={!!onSelectedChange}
+              selected={selectedIds?.has(task.id) ?? false}
+              onSelectedChange={(checked) => onSelectedChange?.(task.id, checked)}
             />
           </div>
           {docsFor?.(task)?.length ? (

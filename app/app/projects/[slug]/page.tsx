@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -13,6 +13,8 @@ import {
   Lock,
   Send,
   Plus,
+  File as FileIcon,
+  X,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -38,6 +40,8 @@ import {
 } from '@/components/ui/dialog';
 import { DatePicker } from '@/components/shared/date-picker';
 import { MultiSelect } from '@/components/shared/multi-select';
+import { MessageFormatToolbar } from '@/components/shared/message-format-toolbar';
+import { UserAvatar } from '@/components/shared/user-avatar';
 import { ProjectTaskList } from '@/components/shared/project-task-list';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { platform } from '@/lib/platform/client';
@@ -54,6 +58,12 @@ import {
   loadTrackerConfig,
 } from '@/lib/constants';
 import { formatDate, userUrlHandle } from '@/lib/utils';
+import {
+  applyMessageFormat,
+  continueMessageListOnEnter,
+  getMessageFormatShortcut,
+  type MessageFormat,
+} from '@/lib/message-format';
 import { toast } from 'sonner';
 import { usePermissions } from '@/lib/use-permissions';
 import type { Milestone, Project, ProjectDoc, ProjectMember, Task, Team, Workstream } from '@/lib/types';
@@ -87,6 +97,13 @@ export default function ProjectDetailPage() {
 
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
   const [taskTitle, setTaskTitle] = useState('');
+  const [taskComment, setTaskComment] = useState('');
+  const [taskCommentFiles, setTaskCommentFiles] = useState<{ file: File; url: string }[]>([]);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [mentionOpen, setMentionOpen] = useState(false);
+  const taskCommentTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const taskCommentFileInputRef = useRef<HTMLInputElement>(null);
   const [taskWorkstreamId, setTaskWorkstreamId] = useState('none');
   const [taskMilestoneId, setTaskMilestoneId] = useState('none');
   const [taskType, setTaskType] = useState<Task['type']>('task');
@@ -303,8 +320,205 @@ export default function ProjectDetailPage() {
     }
   };
 
+  const latestMilestoneIdForWorkstream = (workstreamId: string) => {
+    if (workstreamId === 'none') return 'none';
+    const latest = milestones
+      .filter((milestone) => milestone.workstream_id === workstreamId && !milestone.archived_at)
+      .sort(
+        (a, b) =>
+          (b.position ?? 0) - (a.position ?? 0) ||
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      )[0];
+    return latest?.id ?? 'none';
+  };
+
+  const isMarkdownAttachment = (type: string | null, name: string) =>
+    type === 'text/markdown' ||
+    type === 'text/x-markdown' ||
+    type === 'application/markdown' ||
+    /\.(md|markdown)$/i.test(name);
+
+  const applyTaskCommentFiles = (files: File[]) => {
+    const accepted: { file: File; url: string }[] = [];
+    for (const file of files) {
+      const ok =
+        file.type.startsWith('image/') ||
+        file.type.startsWith('video/') ||
+        file.type === 'application/pdf' ||
+        isMarkdownAttachment(file.type, file.name);
+      if (!ok) {
+        toast.error(`${file.name}: only images, videos, PDF and Markdown (.md) files are allowed`);
+        continue;
+      }
+      if (file.size > 50 * 1024 * 1024) {
+        toast.error(`${file.name} is too large (max 50 MB)`);
+        continue;
+      }
+      accepted.push({ file, url: URL.createObjectURL(file) });
+    }
+    if (accepted.length) setTaskCommentFiles((prev) => [...prev, ...accepted]);
+  };
+
+  const removeTaskCommentFile = (index: number) => {
+    const target = taskCommentFiles[index];
+    if (target) URL.revokeObjectURL(target.url);
+    setTaskCommentFiles((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const clearTaskCommentFiles = () => {
+    taskCommentFiles.forEach((attachment) => URL.revokeObjectURL(attachment.url));
+    setTaskCommentFiles([]);
+  };
+
+  const handleTaskCommentPaste = (e: React.ClipboardEvent<HTMLElement>) => {
+    let files = Array.from(e.clipboardData.files ?? []).filter((f) => f.type.startsWith('image/'));
+    if (!files.length) {
+      files = Array.from(e.clipboardData.items)
+        .filter((i) => i.kind === 'file' && i.type.startsWith('image/'))
+        .map((i) => i.getAsFile())
+        .filter((f): f is File => !!f);
+    }
+    if (!files.length) return;
+    e.preventDefault();
+    const named = files.map((file, index) => {
+      if (/\.[a-z0-9]+$/i.test(file.name)) return file;
+      const ext = (file.type.split('/')[1] ?? 'png').replace('jpeg', 'jpg');
+      return new File([file], `pasted-image-${Date.now()}-${index}.${ext}`, { type: file.type });
+    });
+    applyTaskCommentFiles(named);
+  };
+
+  const taskMentionCandidates = members
+    .map((member) => member.profile)
+    .filter((person): person is NonNullable<ProjectMember['profile']> => !!person)
+    .filter((person) => {
+      const q = (mentionQuery ?? '').toLowerCase();
+      return (
+        (person.full_name ?? '').toLowerCase().includes(q) ||
+        person.email.toLowerCase().includes(q)
+      );
+    });
+
+  const handleTaskCommentChange = (value: string) => {
+    setTaskComment(value);
+    const caret = taskCommentTextareaRef.current?.selectionStart ?? value.length;
+    const before = value.slice(0, caret);
+    const atIdx = before.lastIndexOf('@');
+    if (atIdx !== -1 && atIdx === before.length - 1) {
+      setMentionQuery('');
+      setMentionIndex(0);
+      setMentionOpen(true);
+    } else if (atIdx !== -1 && /^[a-zA-Z0-9._-]*$/.test(before.slice(atIdx + 1))) {
+      setMentionQuery(before.slice(atIdx + 1));
+      setMentionIndex(0);
+      setMentionOpen(true);
+    } else {
+      setMentionOpen(false);
+    }
+  };
+
+  const insertTaskMention = (person: NonNullable<ProjectMember['profile']>) => {
+    const el = taskCommentTextareaRef.current;
+    if (!el) return;
+    const caret = el.selectionStart ?? taskComment.length;
+    const before = taskComment.slice(0, caret);
+    const atIdx = before.lastIndexOf('@');
+    const after = taskComment.slice(caret);
+    const name = person.full_name ?? person.email;
+    const next = `${before.slice(0, atIdx)}@${name} ${after}`;
+    setTaskComment(next);
+    setMentionOpen(false);
+    setMentionQuery(null);
+    requestAnimationFrame(() => {
+      const pos = atIdx + name.length + 2;
+      el.focus();
+      el.setSelectionRange(pos, pos);
+    });
+  };
+
+  const applyTaskCommentFormatting = (format: MessageFormat, linkUrl?: string) => {
+    const el = taskCommentTextareaRef.current;
+    if (!el) return;
+    let resolvedLink = linkUrl;
+    if (format === 'link' && !resolvedLink) {
+      const entered = window.prompt('Link URL (https://...)', 'https://');
+      if (!entered?.trim()) return;
+      resolvedLink = entered.trim();
+    }
+    const result = applyMessageFormat(
+      taskComment,
+      el.selectionStart ?? taskComment.length,
+      el.selectionEnd ?? taskComment.length,
+      format,
+      resolvedLink
+    );
+    setTaskComment(result.value);
+    requestAnimationFrame(() => {
+      const current = taskCommentTextareaRef.current;
+      if (!current) return;
+      current.focus();
+      current.setSelectionRange(result.selectionStart, result.selectionEnd);
+    });
+  };
+
+  const handleTaskCommentKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mentionOpen) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setMentionIndex(Math.min(mentionIndex + 1, taskMentionCandidates.length - 1));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setMentionIndex(Math.max(mentionIndex - 1, 0));
+      } else if (e.key === 'Enter' || e.key === 'Tab') {
+        if (taskMentionCandidates[mentionIndex]) {
+          e.preventDefault();
+          insertTaskMention(taskMentionCandidates[mentionIndex]);
+        }
+      } else if (e.key === 'Escape') {
+        setMentionOpen(false);
+      }
+      return;
+    }
+    const format = getMessageFormatShortcut(e);
+    if (format) {
+      e.preventDefault();
+      applyTaskCommentFormatting(format);
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const el = taskCommentTextareaRef.current;
+      if (el) {
+        const result = continueMessageListOnEnter(
+          taskComment,
+          el.selectionStart ?? taskComment.length,
+          el.selectionEnd ?? taskComment.length
+        );
+        if (result) {
+          e.preventDefault();
+          setTaskComment(result.value);
+          requestAnimationFrame(() => {
+            const current = taskCommentTextareaRef.current;
+            if (!current) return;
+            current.focus();
+            current.setSelectionRange(result.selectionStart, result.selectionEnd);
+          });
+          return;
+        }
+      }
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      createTask();
+    }
+  };
+
   const openTaskDialog = () => {
     setTaskTitle('');
+    setTaskComment('');
+    clearTaskCommentFiles();
+    setMentionOpen(false);
+    setMentionQuery(null);
+    setMentionIndex(0);
     setTaskWorkstreamId('none');
     setTaskMilestoneId('none');
     setTaskType('task');
@@ -369,6 +583,84 @@ export default function ProjectDetailPage() {
       return;
     }
     const created = data as Task;
+    const commentText = taskComment.trim();
+    const attachments = taskCommentFiles.map((attachment) => attachment.file);
+    if (commentText || attachments.length > 0) {
+      try {
+        const uploaded: { path: string; type: string | null; name: string }[] = [];
+        for (const file of attachments) {
+          const ext = file.name.split('.').pop() ?? 'png';
+          const fileType =
+            file.type || (isMarkdownAttachment(null, file.name) ? 'text/markdown' : null);
+          const storageName = `${project.id}/${created.id}/comments/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+          const { error: uploadError } = await platform.storage
+            .from('task-screenshots')
+            .upload(storageName, file, {
+              contentType: fileType ?? undefined,
+              cacheControl: '3600',
+            });
+          if (uploadError) throw uploadError;
+          uploaded.push({ path: storageName, type: fileType, name: file.name });
+        }
+        const singleAttachment = uploaded.length === 1 ? uploaded[0] : null;
+        const { error: commentErr } = await platform.from('comments').insert({
+          task_id: created.id,
+          user_id: user.id,
+          message: uploaded.length === 0 ? commentText : commentText || 'Attachment',
+          image_path:
+            uploaded.length === 0
+              ? null
+              : uploaded.length === 1
+                ? uploaded[0]!.path
+                : JSON.stringify(uploaded),
+          file_type: singleAttachment?.type ?? null,
+          file_name: singleAttachment?.name ?? null,
+        });
+        if (commentErr) throw commentErr;
+
+        const attachmentLabel =
+          attachments.length > 1 ? 'Sent attachments' : 'Sent an attachment';
+        const projectSuffix = project.name ? ` · ${project.name}` : '';
+        const mentioned = taskAssignees.filter(
+          (person) =>
+            person.id !== user.id &&
+            commentText.includes(`@${person.full_name ?? person.email}`)
+        );
+        for (const person of mentioned) {
+          const title = `${profile?.full_name ?? profile?.email ?? 'Someone'} mentioned you in #${created.number}${projectSuffix}`;
+          const body = commentText.slice(0, 100) || attachmentLabel;
+          const { error: notifErr } = await platform.from('notifications').insert({
+            user_id: person.id,
+            actor_id: user.id,
+            project_id: project.id,
+            type: 'mention',
+            title,
+            body,
+            link: `/app/tasks/${created.number}`,
+            priority: taskPriority,
+          });
+          if (notifErr) continue;
+          sendNotificationEmail(
+            person.email,
+            title,
+            commentText.slice(0, 200) || attachmentLabel,
+            `${window.location.origin}/app/tasks/${created.number}`
+          );
+          sendPushToUser(
+            person.id,
+            title,
+            body,
+            `/app/tasks/${created.number}`
+          );
+        }
+      } catch (err) {
+        toast.error(
+          err instanceof Error
+            ? `Task created, but comment could not be saved: ${err.message}`
+            : 'Task created, but comment could not be saved'
+        );
+      }
+    }
     if (taskDocIds.length) {
       const results = await Promise.all(
         taskDocIds.map((docId) =>
@@ -420,6 +712,10 @@ export default function ProjectDetailPage() {
     }
     setTaskSaving(false);
     setTaskDialogOpen(false);
+    setTaskComment('');
+    clearTaskCommentFiles();
+    setMentionOpen(false);
+    setMentionQuery(null);
     setTaskListVersion((version) => version + 1);
     toast.success('Task created');
   };
@@ -791,11 +1087,14 @@ export default function ProjectDetailPage() {
       </div>
 
       <Dialog open={taskDialogOpen} onOpenChange={setTaskDialogOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent
+          className="max-w-lg max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden"
+          onPaste={handleTaskCommentPaste}
+        >
           <DialogHeader>
             <DialogTitle>New Task</DialogTitle>
           </DialogHeader>
-          <div className="space-y-4 py-2">
+          <div className="space-y-4 py-2 min-w-0 overflow-y-auto min-h-0">
             <div className="space-y-2">
               <label className="text-sm font-medium">Title *</label>
               <Input
@@ -804,6 +1103,126 @@ export default function ProjectDetailPage() {
                 placeholder="Task title"
                 autoFocus
               />
+            </div>
+            <div className="space-y-2 min-w-0">
+              <label className="text-sm font-medium block">Comment</label>
+              {taskCommentFiles.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {taskCommentFiles.map((attachment, index) => (
+                    <div key={`${attachment.file.name}-${index}`} className="relative max-w-full">
+                      {attachment.file.type.startsWith('image/') ? (
+                        <img
+                          src={attachment.url}
+                          alt={attachment.file.name}
+                          className="h-24 w-24 object-cover rounded-lg border border-border"
+                        />
+                      ) : attachment.file.type.startsWith('video/') ? (
+                        <video
+                          src={attachment.url}
+                          className="h-28 rounded-lg border border-border"
+                          controls
+                          muted
+                        />
+                      ) : (
+                        <div className="flex items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2">
+                          <FileIcon className="h-8 w-8 text-muted-foreground shrink-0" />
+                          <span className="text-sm font-medium truncate min-w-0 max-w-[200px]">
+                            {attachment.file.name}
+                          </span>
+                        </div>
+                      )}
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="icon"
+                        className="absolute -top-2 -right-2 h-6 w-6"
+                        onClick={() => removeTaskCommentFile(index)}
+                      >
+                        <X className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="relative">
+                <MessageFormatToolbar
+                  className="mb-1.5"
+                  value={taskComment}
+                  onChange={setTaskComment}
+                  textareaRef={taskCommentTextareaRef}
+                  aiProjectId={project?.id}
+                  onFormat={(format, linkUrl) => applyTaskCommentFormatting(format, linkUrl)}
+                />
+                <Textarea
+                  ref={taskCommentTextareaRef}
+                  value={taskComment}
+                  onChange={(e) => handleTaskCommentChange(e.target.value)}
+                  onKeyDown={handleTaskCommentKeyDown}
+                  rows={3}
+                  placeholder="Add a comment... use @ to mention, Ctrl+B bold, Ctrl+I italic"
+                />
+                {mentionOpen && taskMentionCandidates.length > 0 && (
+                  <div className="absolute bottom-full mb-2 w-72 rounded-xl border border-border bg-popover shadow-elevated z-20 overflow-hidden animate-fade-in-scale">
+                    <p className="px-3 py-1.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider border-b border-border/60">
+                      Mention someone
+                    </p>
+                    <div className="max-h-48 overflow-y-auto p-1">
+                      {taskMentionCandidates.map((person, i) => (
+                        <button
+                          key={person.id}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            insertTaskMention(person);
+                          }}
+                          onMouseEnter={() => setMentionIndex(i)}
+                          className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-sm text-left transition-colors ${
+                            i === mentionIndex ? 'bg-accent text-accent-foreground' : ''
+                          }`}
+                        >
+                          <UserAvatar profile={person} className="h-6 w-6 shrink-0" />
+                          <span className="flex flex-col min-w-0">
+                            <span className="truncate">{person.full_name ?? person.email}</span>
+                            {person.full_name && (
+                              <span className="text-[11px] text-muted-foreground truncate">
+                                {person.email}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  ref={taskCommentFileInputRef}
+                  type="file"
+                  multiple
+                  accept="image/*,video/*,application/pdf,.md,.markdown,text/markdown"
+                  className="hidden"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files ?? []);
+                    if (files.length) applyTaskCommentFiles(files);
+                    if (taskCommentFileInputRef.current) taskCommentFileInputRef.current.value = '';
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => taskCommentFileInputRef.current?.click()}
+                >
+                  <FileIcon className="h-4 w-4 mr-2" />
+                  Attach
+                </Button>
+                {taskCommentFiles.length > 0 && (
+                  <span className="text-xs text-muted-foreground truncate min-w-0 flex-1">
+                    {taskCommentFiles.length} file{taskCommentFiles.length === 1 ? '' : 's'} attached
+                  </span>
+                )}
+              </div>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
@@ -824,7 +1243,7 @@ export default function ProjectDetailPage() {
                   value={taskWorkstreamId}
                   onValueChange={(value) => {
                     setTaskWorkstreamId(value);
-                    setTaskMilestoneId('none');
+                    setTaskMilestoneId(latestMilestoneIdForWorkstream(value));
                   }}
                 >
                   <SelectTrigger><SelectValue /></SelectTrigger>

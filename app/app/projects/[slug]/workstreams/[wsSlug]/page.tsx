@@ -135,6 +135,7 @@ export default function WorkstreamDetailPage() {
   const [editWorkstreamName, setEditWorkstreamName] = useState('');
   const [editWorkstreamDescription, setEditWorkstreamDescription] = useState('');
   const [editWorkstreamStatus, setEditWorkstreamStatus] = useState('');
+  const [editWorkstreamOwnerId, setEditWorkstreamOwnerId] = useState('unassigned');
   const [editWorkstreamStart, setEditWorkstreamStart] = useState('');
   const [editWorkstreamDue, setEditWorkstreamDue] = useState('');
   const [workstreamSaving, setWorkstreamSaving] = useState(false);
@@ -162,7 +163,7 @@ export default function WorkstreamDetailPage() {
     }
     const { data: wsData } = await platform
       .from('workstreams')
-      .select('*')
+      .select('*, owner:profiles!owner_id(*)')
       .eq('project_id', projectRow.id)
       .eq('slug', wsSlug)
       .maybeSingle();
@@ -206,6 +207,18 @@ export default function WorkstreamDetailPage() {
 
   const workstreamStatuses = getWorkstreamStatuses(workstream?.kind_key);
   const memberRoles = getWorkstreamRoles(workstream?.kind_key);
+  const workstreamOwner =
+    workstream?.owner ??
+    (workstream?.owner_id
+      ? profiles.find((person) => person.id === workstream.owner_id) ?? null
+      : null);
+  const ownerOptions = [...profiles];
+  if (workstream?.owner && !ownerOptions.some((person) => person.id === workstream.owner!.id)) {
+    ownerOptions.push(workstream.owner);
+  }
+  ownerOptions.sort((a, b) =>
+    (a.full_name ?? a.email).localeCompare(b.full_name ?? b.email)
+  );
   const taskAssigneeOptions = Array.from(
     new Map(
       tasks
@@ -236,6 +249,7 @@ export default function WorkstreamDetailPage() {
     setEditWorkstreamName(workstream.name);
     setEditWorkstreamDescription(workstream.description ?? '');
     setEditWorkstreamStatus(workstream.status);
+    setEditWorkstreamOwnerId(workstream.owner_id ?? 'unassigned');
     setEditWorkstreamStart(workstream.start_date ?? '');
     setEditWorkstreamDue(workstream.due_date ?? '');
     setWorkstreamEditOpen(true);
@@ -253,6 +267,7 @@ export default function WorkstreamDetailPage() {
         name: editWorkstreamName.trim(),
         description: editWorkstreamDescription.trim() || null,
         status: editWorkstreamStatus,
+        owner_id: editWorkstreamOwnerId === 'unassigned' ? null : editWorkstreamOwnerId,
         start_date: editWorkstreamStart || null,
         due_date: editWorkstreamDue || null,
       })
@@ -463,6 +478,19 @@ export default function WorkstreamDetailPage() {
                 {getWorkstreamStatusMeta(workstream.status).label}
               </Badge>
               {workstream.archived_at && <Badge variant="outline" className="shrink-0 text-[10px]">Archived</Badge>}
+            </div>
+            <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="shrink-0 font-medium text-foreground/80">Owner:</span>
+              {workstreamOwner ? (
+                <>
+                  <UserAvatar profile={workstreamOwner} className="h-4 w-4 ring-0" />
+                  <span className="truncate">
+                    {workstreamOwner.full_name ?? workstreamOwner.email}
+                  </span>
+                </>
+              ) : (
+                <span>Unassigned</span>
+              )}
             </div>
           </div>
         </div>
@@ -732,6 +760,23 @@ export default function WorkstreamDetailPage() {
                 onChange={(event) => setEditWorkstreamDescription(event.target.value)}
                 rows={3}
               />
+            </div>
+            <div className="space-y-2">
+              <Label>Owner</Label>
+              <Select value={editWorkstreamOwnerId} onValueChange={setEditWorkstreamOwnerId}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="unassigned">Unassigned</SelectItem>
+                  {ownerOptions.map((person) => (
+                    <SelectItem key={person.id} value={person.id}>
+                      {userLabel(person)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                The owner is accountable for this workstream.
+              </p>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">

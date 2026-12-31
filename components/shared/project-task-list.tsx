@@ -1,20 +1,53 @@
 'use client';
 
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { List, ListTree, ListTodo, Search } from 'lucide-react';
+import {
+  ChevronDown,
+  Layers3,
+  List,
+  ListTree,
+  ListTodo,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { MultiSelect, type MultiSelectOption } from '@/components/shared/multi-select';
 import { EmptyState } from '@/components/shared/empty-state';
+import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { PaginationControls } from '@/components/shared/pagination';
 import { TaskDocRow, TaskListHeader, TaskListRow } from '@/components/shared/task-list-row';
 import { TaskTreeList } from '@/components/shared/task-tree';
 import { platform } from '@/lib/platform/client';
 import { TASK_PRIORITIES, TASK_STATUSES, TASK_TYPES } from '@/lib/constants';
 import { userLabel, userUrlHandle } from '@/lib/utils';
+import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import { useUrlArray, useUrlNumber, useUrlParams, useUrlString } from '@/lib/use-url-state';
-import type { Task } from '@/lib/types';
+import { toast } from 'sonner';
+import type { Milestone, Profile, Task, Version } from '@/lib/types';
 
 const PAGE_SIZE = 20;
 const EMPTY_FILTERS: string[] = [];
@@ -87,6 +120,50 @@ export function ProjectTaskList({
     noWorkstream: number;
   } | null>(null);
   const [taskDocs, setTaskDocs] = useState<Record<string, TaskDocLink[]>>({});
+  const { user } = useAuth();
+  const { can } = usePermissions(
+    projectId
+      ? scopeWorkstreamId
+        ? { scope: 'workstream', id: scopeWorkstreamId }
+        : { scope: 'project', id: projectId }
+      : null
+  );
+  const canBulkManage =
+    can('task.update') ||
+    can('task.delete') ||
+    can('task.move') ||
+    can('task.status.update') ||
+    can('task.assignee.update') ||
+    can('task.type.update') ||
+    can('task.priority.update');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [localRefreshKey, setLocalRefreshKey] = useState(0);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [projectMilestones, setProjectMilestones] = useState<Milestone[]>([]);
+  const [projectVersions, setProjectVersions] = useState<Version[]>([]);
+  const [projectMemberProfiles, setProjectMemberProfiles] = useState<Profile[]>([]);
+  const [allProjectWorkstreams, setAllProjectWorkstreams] = useState<
+    Array<{ id: string; name: string; slug?: string }>
+  >([]);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+  const [bulkMoveWorkstreamId, setBulkMoveWorkstreamId] = useState('select');
+  const [bulkMoveMilestoneId, setBulkMoveMilestoneId] = useState('none');
+
+  const latestMilestoneIdForWorkstream = (workstreamId: string) => {
+    if (workstreamId === 'none' || workstreamId === 'select') return 'none';
+    const latest = projectMilestones
+      .filter(
+        (milestone) =>
+          milestone.workstream_id === workstreamId && !milestone.archived_at
+      )
+      .sort(
+        (a, b) =>
+          (b.position ?? 0) - (a.position ?? 0) ||
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      )[0];
+    return latest?.id ?? 'none';
+  };
 
   const workstreamById = useMemo(
     () => new Map(workstreams.map((workstream) => [workstream.id, workstream])),
@@ -120,6 +197,19 @@ export function ProjectTaskList({
     }
     return [...people.values()];
   }, [currentTasks, sharedAssigneeOptions]);
+
+  const bulkAssigneeOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const person of projectMemberProfiles) {
+      map.set(person.id, userLabel(person));
+    }
+    for (const option of assigneeOptions) {
+      if (!map.has(option.value)) map.set(option.value, option.label);
+    }
+    return [...map.entries()]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [projectMemberProfiles, assigneeOptions]);
 
   const { assigneeTokenByValue, assigneeValuesByToken } = useMemo(() => {
     const tokenByValue = new Map<string, string>();
@@ -251,6 +341,57 @@ export function ProjectTaskList({
   ].join('|');
 
   useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
+    void (async () => {
+      const [milestonesRes, versionsRes, membersRes, workstreamsRes] = await Promise.all([
+        platform
+          .from('milestones')
+          .select('*')
+          .eq('project_id', projectId)
+          .is('archived_at', null)
+          .order('position', { ascending: true }),
+        platform
+          .from('versions')
+          .select('*')
+          .eq('project_id', projectId)
+          .order('created_at', { ascending: true }),
+        platform
+          .from('project_members')
+          .select('profile:profiles(*)')
+          .eq('project_id', projectId),
+        platform
+          .from('workstreams')
+          .select('id,name,slug,archived_at')
+          .eq('project_id', projectId)
+          .order('position', { ascending: true }),
+      ]);
+      if (cancelled) return;
+      setProjectMilestones((milestonesRes.data as Milestone[]) ?? []);
+      setProjectVersions((versionsRes.data as Version[]) ?? []);
+      setAllProjectWorkstreams(
+        (((workstreamsRes.data as Array<{ id: string; name: string; slug?: string; archived_at?: string | null }>) ?? [])
+          .filter((stream) => !stream.archived_at)
+          .map((stream) => ({ id: stream.id, name: stream.name, slug: stream.slug })))
+      );
+      const memberRows =
+        (membersRes.data as unknown as Array<{ profile?: Profile | null }>) ?? [];
+      setProjectMemberProfiles(
+        memberRows
+          .map((row) => row.profile)
+          .filter((person): person is Profile => !!person)
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
+
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [filterKey, page, scopeWorkstreamId, projectId, taskLayout, refreshKey]);
+
+  useEffect(() => {
     if (!remote || !projectId) return;
     let cancelled = false;
     setRemoteLoading(true);
@@ -290,7 +431,7 @@ export function ProjectTaskList({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [remote, projectId, scopeWorkstreamId, page, filterKey, refreshKey]);
+  }, [remote, projectId, scopeWorkstreamId, page, filterKey, refreshKey, localRefreshKey]);
 
   useEffect(() => {
     if (remote || tasks.length === 0) return;
@@ -361,6 +502,7 @@ export function ProjectTaskList({
     statusValuesKey,
     workstreamIdsKey,
     refreshKey,
+    localRefreshKey,
   ]);
 
   const workstreamOptions = useMemo(() => {
@@ -444,6 +586,145 @@ export function ProjectTaskList({
   }, [page, totalPages, remoteLoading, setPage]);
 
   const pageItems = remote ? remoteTasks : filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const selectableTasks = structured ? filtered : pageItems;
+  const allSelectableSelected =
+    selectableTasks.length > 0 && selectableTasks.every((task) => selectedIds.has(task.id));
+
+  const toggleTaskSelection = (taskId: string, checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(taskId);
+      else next.delete(taskId);
+      return next;
+    });
+  };
+
+  const toggleSelectAllVisible = (checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const task of selectableTasks) {
+        if (checked) next.add(task.id);
+        else next.delete(task.id);
+      }
+      return next;
+    });
+  };
+
+  const runBulkTaskPatch = async (
+    patch: Record<string, unknown>,
+    actionPast: string,
+    successPast: string
+  ) => {
+    const ids = [...selectedIds];
+    if (!ids.length || bulkBusy) return 0;
+    setBulkBusy(true);
+    const results = await Promise.all(
+      ids.map(async (id) => {
+        const { error } = await platform.from('tasks').update(patch).eq('id', id);
+        return { id, error };
+      })
+    );
+    const succeeded = results.filter((result) => !result.error).length;
+    const failed = results.filter((result) => result.error);
+    setBulkBusy(false);
+    if (succeeded > 0) {
+      setSelectedIds(new Set());
+      setLocalRefreshKey((value) => value + 1);
+      toast.success(
+        `${succeeded} task${succeeded === 1 ? '' : 's'} ${successPast}`
+      );
+    }
+    if (failed.length) {
+      const message = failed[0]?.error?.message ?? 'Unknown error';
+      toast.error(
+        `${failed.length} of ${ids.length} task${ids.length === 1 ? '' : 's'} could not be ${actionPast}: ${message}`
+      );
+    }
+    return succeeded;
+  };
+
+  const handleBulkDelete = async () => {
+    await runBulkTaskPatch(
+      { deleted_at: new Date().toISOString(), deleted_by: user?.id ?? null },
+      'deleted',
+      'moved to deleted tasks'
+    );
+    setBulkDeleteOpen(false);
+  };
+
+  const handleBulkAssign = (assigneeId: string) => {
+    void runBulkTaskPatch(
+      { assignee_id: assigneeId === 'none' ? null : assigneeId },
+      'assigned',
+      'assigned'
+    );
+  };
+
+  const handleBulkRelease = (releaseId: string) => {
+    void runBulkTaskPatch(
+      { version_id: releaseId === 'none' ? null : releaseId },
+      'moved to release',
+      'moved to release'
+    );
+  };
+
+  const handleBulkType = (type: string) => {
+    void runBulkTaskPatch({ type }, 'type updated', 'type updated');
+  };
+
+  const handleBulkStatus = (status: string) => {
+    void runBulkTaskPatch({ status }, 'status updated', 'status updated');
+  };
+
+  const handleBulkPriority = (priority: string) => {
+    void runBulkTaskPatch({ priority }, 'priority updated', 'priority updated');
+  };
+
+  const bulkMoveMilestones = projectMilestones
+    .filter((milestone) => milestone.workstream_id === bulkMoveWorkstreamId)
+    .sort(
+      (a, b) =>
+        (a.position ?? 0) - (b.position ?? 0) ||
+        new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+    );
+
+  const openBulkMoveDialog = () => {
+    setBulkMoveWorkstreamId('select');
+    setBulkMoveMilestoneId('none');
+    setBulkMoveOpen(true);
+  };
+
+  const handleBulkMoveWorkstreamChange = (workstreamId: string) => {
+    setBulkMoveWorkstreamId(workstreamId);
+    setBulkMoveMilestoneId(latestMilestoneIdForWorkstream(workstreamId));
+  };
+
+  const confirmBulkMove = async () => {
+    if (bulkMoveWorkstreamId === 'select') {
+      toast.error('Select a workstream');
+      return;
+    }
+    if (
+      bulkMoveWorkstreamId !== 'none' &&
+      (bulkMoveMilestoneId === 'none' || !bulkMoveMilestoneId)
+    ) {
+      toast.error('Select a milestone');
+      return;
+    }
+    const patch =
+      bulkMoveWorkstreamId === 'none'
+        ? { workstream_id: null, milestone_id: null }
+        : {
+            workstream_id: bulkMoveWorkstreamId,
+            milestone_id: bulkMoveMilestoneId,
+          };
+    const count = await runBulkTaskPatch(
+      patch,
+      'moved to workstream',
+      'moved to workstream'
+    );
+    if (count > 0) setBulkMoveOpen(false);
+  };
 
   const workstreamLabelFor = (task: Task) => {
     if (!showWorkstreamBadge) return undefined;
@@ -473,7 +754,8 @@ export function ProjectTaskList({
       : `${filtered.length} of ${tasks.length}`;
 
   return (
-    <Card>
+    <>
+      <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 px-4 pb-2 sm:px-6">
         <CardTitle className="flex items-center gap-2 text-sm">
           <ListTodo className="h-4 w-4" />
@@ -558,6 +840,155 @@ export function ProjectTaskList({
           )}
         </div>
 
+        {canBulkManage && selectableTasks.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                aria-label="Select all tasks on this page"
+                checked={allSelectableSelected}
+                onChange={(event) => toggleSelectAllVisible(event.target.checked)}
+                className="h-4 w-4 cursor-pointer accent-primary"
+              />
+              Select all
+            </label>
+            {selectedIds.size > 0 ? (
+              <>
+                <span className="text-xs font-medium text-foreground">
+                  {selectedIds.size} selected
+                </span>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" className="h-8 text-xs" disabled={bulkBusy}>
+                      Assign
+                      <ChevronDown className="ml-1 h-3 w-3 opacity-60" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="max-h-72 overflow-y-auto">
+                    <DropdownMenuItem onSelect={() => handleBulkAssign('none')}>
+                      Unassigned
+                    </DropdownMenuItem>
+                    {bulkAssigneeOptions.map((person) => (
+                      <DropdownMenuItem
+                        key={person.value}
+                        onSelect={() => handleBulkAssign(person.value)}
+                      >
+                        {person.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" className="h-8 text-xs" disabled={bulkBusy}>
+                      Release
+                      <ChevronDown className="ml-1 h-3 w-3 opacity-60" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="max-h-72 overflow-y-auto">
+                    <DropdownMenuItem onSelect={() => handleBulkRelease('none')}>
+                      No release
+                    </DropdownMenuItem>
+                    {projectVersions.map((version) => (
+                      <DropdownMenuItem
+                        key={version.id}
+                        onSelect={() => handleBulkRelease(version.id)}
+                      >
+                        {version.name}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" className="h-8 text-xs" disabled={bulkBusy}>
+                      Type
+                      <ChevronDown className="ml-1 h-3 w-3 opacity-60" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    {TASK_TYPES.map((type) => (
+                      <DropdownMenuItem
+                        key={type.value}
+                        onSelect={() => handleBulkType(type.value)}
+                      >
+                        {type.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" className="h-8 text-xs" disabled={bulkBusy}>
+                      Status
+                      <ChevronDown className="ml-1 h-3 w-3 opacity-60" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="max-h-72 overflow-y-auto">
+                    {statuses.map((status) => (
+                      <DropdownMenuItem
+                        key={status.value}
+                        onSelect={() => handleBulkStatus(status.value)}
+                      >
+                        {status.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" className="h-8 text-xs" disabled={bulkBusy}>
+                      Priority
+                      <ChevronDown className="ml-1 h-3 w-3 opacity-60" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    {TASK_PRIORITIES.map((priority) => (
+                      <DropdownMenuItem
+                        key={priority.value}
+                        onSelect={() => handleBulkPriority(priority.value)}
+                      >
+                        {priority.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs"
+                  disabled={bulkBusy}
+                  onClick={openBulkMoveDialog}
+                >
+                  <Layers3 className="mr-1 h-3.5 w-3.5" />
+                  Move workstream
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs text-destructive hover:text-destructive"
+                  disabled={bulkBusy}
+                  onClick={() => setBulkDeleteOpen(true)}
+                >
+                  <Trash2 className="mr-1 h-3.5 w-3.5" />
+                  Delete
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 text-xs"
+                  disabled={bulkBusy}
+                  onClick={() => setSelectedIds(new Set())}
+                >
+                  Clear
+                </Button>
+              </>
+            ) : (
+              <span className="text-xs text-muted-foreground">Select tasks for bulk actions</span>
+            )}
+          </div>
+        )}
+
         {remoteLoading && remoteTasks.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">Loading tasks...</p>
         ) : filtered.length === 0 && total === 0 ? (
@@ -582,11 +1013,16 @@ export function ProjectTaskList({
               milestoneLabelFor={milestoneLabelFor}
               milestoneHrefFor={milestoneHrefFor}
               docsFor={(task) => taskDocs[task.id]}
+              selectedIds={canBulkManage ? selectedIds : undefined}
+              onSelectedChange={canBulkManage ? toggleTaskSelection : undefined}
             />
           </div>
         ) : (
           <div className="overflow-hidden rounded-lg border border-border/70">
-            <TaskListHeader className="border-b border-border/70 bg-muted/30" />
+            <TaskListHeader
+              className="border-b border-border/70 bg-muted/30"
+              selectable={canBulkManage}
+            />
             <div className="divide-y divide-border/60">
               {pageItems.map((task) => (
                 <Fragment key={task.id}>
@@ -597,6 +1033,9 @@ export function ProjectTaskList({
                     workstreamHref={workstreamHrefFor(task)}
                     milestoneLabel={milestoneLabelFor(task)}
                     milestoneHref={milestoneHrefFor(task)}
+                    selectable={canBulkManage}
+                    selected={selectedIds.has(task.id)}
+                    onSelectedChange={(checked) => toggleTaskSelection(task.id, checked)}
                   />
                   {taskDocs[task.id]?.map((doc) => (
                     <TaskDocRow key={doc.id} doc={doc} className="pl-12" />
@@ -611,6 +1050,105 @@ export function ProjectTaskList({
           <PaginationControls page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} />
         )}
       </CardContent>
-    </Card>
+      </Card>
+
+      <ConfirmDeleteDialog
+        open={bulkDeleteOpen}
+        onOpenChange={setBulkDeleteOpen}
+        title="Delete Tasks"
+        description={`Move ${selectedIds.size} selected task${selectedIds.size === 1 ? '' : 's'} to deleted tasks? You can restore them later.`}
+        requireText={false}
+        onConfirm={handleBulkDelete}
+        loading={bulkBusy}
+      />
+
+      <Dialog
+        open={bulkMoveOpen}
+        onOpenChange={(open) => {
+          if (!bulkBusy) setBulkMoveOpen(open);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              Move {selectedIds.size} task{selectedIds.size === 1 ? '' : 's'} to workstream
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Workstream</label>
+              <Select
+                value={bulkMoveWorkstreamId}
+                onValueChange={handleBulkMoveWorkstreamChange}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select workstream" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="select" disabled>
+                    Select workstream
+                  </SelectItem>
+                  <SelectItem value="none">No workstream</SelectItem>
+                  {(allProjectWorkstreams.length ? allProjectWorkstreams : workstreams).map((stream) => (
+                    <SelectItem key={stream.id} value={stream.id}>
+                      {stream.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {bulkMoveWorkstreamId !== 'none' && bulkMoveWorkstreamId !== 'select' && (
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Milestone</label>
+                <Select
+                  value={bulkMoveMilestoneId}
+                  onValueChange={setBulkMoveMilestoneId}
+                  disabled={bulkMoveMilestones.length === 0}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select milestone" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none" disabled>
+                      Select milestone
+                    </SelectItem>
+                    {bulkMoveMilestones.map((milestone) => (
+                      <SelectItem key={milestone.id} value={milestone.id}>
+                        {milestone.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {bulkMoveMilestones.length === 0 && (
+                  <p className="text-[11px] text-muted-foreground">
+                    No milestones in this workstream. Add a milestone first.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="outline" disabled={bulkBusy}>
+                Cancel
+              </Button>
+            </DialogClose>
+            <Button
+              onClick={() => void confirmBulkMove()}
+              disabled={
+                bulkBusy ||
+                bulkMoveWorkstreamId === 'select' ||
+                (bulkMoveWorkstreamId !== 'none' && bulkMoveMilestoneId === 'none')
+              }
+            >
+              {bulkBusy && (
+                <span className="mr-2 h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+              )}
+              Move
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

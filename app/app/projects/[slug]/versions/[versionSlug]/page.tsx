@@ -227,13 +227,26 @@ function VersionDetailContent() {
       return;
     }
 
-    const { data: tasksData } = await platform
-      .from('tasks')
-      .select('*, project:projects(*), version:versions(*), assignee:profiles!assignee_id(*), reporter:profiles!reporter_id(*)')
-      .eq('version_id', versionData.id)
-      .order('created_at', { ascending: false });
+    const taskSelect = '*, project:projects(*), version:versions(*), assignee:profiles!assignee_id(*), reporter:profiles!reporter_id(*)';
+    const [{ data: activeTasksData }, { data: deletedTasksData }] = await Promise.all([
+      platform
+        .from('tasks')
+        .select(taskSelect)
+        .eq('version_id', versionData.id)
+        .is('deleted_at', null)
+        .order('created_at', { ascending: false }),
+      platform
+        .from('tasks')
+        .select(taskSelect)
+        .eq('version_id', versionData.id)
+        .not('deleted_at', 'is', null)
+        .order('created_at', { ascending: false }),
+    ]);
 
-    setTasks((tasksData as unknown as Task[]) ?? []);
+    setTasks([
+      ...((activeTasksData as unknown as Task[]) ?? []),
+      ...((deletedTasksData as unknown as Task[]) ?? []),
+    ]);
 
     // Fetch project members for the assignee picker (includes owner)
     const { data: membersData } = await platform
